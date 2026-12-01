@@ -186,6 +186,20 @@ test('an epoch-millisecond time is never a card, Luhn or not: 13 digits from 1, 
   assert.deepStrictEqual(cards.lines, ['card <card>', 'card <card>', 'card <card>']);
 });
 
+// (the reviewer's case: two records of one failure, one time Luhn-valid)
+test('two records a second apart keep their times, so they read alike: 1700000999999 and 1700000000000', () => {
+  const recs = [1700000999999, 1700000000000].map((time) => JSON.stringify({level: 50, time, msg: 'worker crashed'}));
+  const r = redactLines(recs);
+  assert.deepStrictEqual(r.lines, recs);
+  assert.ok(r.lines.every((l) => JSON.parse(l).msg === 'worker crashed'));
+});
+
+test('a card number in a record\'s other field is still masked', () => {
+  const r = redactLines([JSON.stringify({level: 50, time: 1700000999999, card: '4111111111111111', msg: 'charge failed'})]);
+  assert.deepStrictEqual(r.lines, ['{"level":50,"time":1700000999999,"card":"<card>","msg":"charge failed"}']);
+  assert.strictEqual(r.counts.card, 1);
+});
+
 test('a short bare user before @ is not a credential: git+ssh stays', () => {
   const r = redactLines(['npm error command git --no-replace-objects ls-remote ssh://' + 'git@github.com/o/r.git']);
   assert.deepStrictEqual(r.lines, ['npm error command git --no-replace-objects ls-remote ssh://' + 'git@github.com/o/r.git']);
