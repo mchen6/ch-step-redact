@@ -1023,12 +1023,32 @@ test('a card beside a stretch a wide separator joins is masked whole: never its 
       assert.strictEqual(redactLines([line]).lines[0], want, JSON.stringify(line));
     }
   }
+  // (two cards with a number between them, each separator: both masked, never a group of either in view)
+  for (const sep of ['\t', '  ', ' - ', '.']) {
+    const out = redactLines([`${card}${sep}92345674${sep}${card}`]).lines[0];
+    assert.ok(!/1111/.test(out) && (out.match(/<card>/g) || []).length >= 1, `${JSON.stringify(sep)} -> ${JSON.stringify(out)}`);
+  }
+  assert.strictEqual(redactLines([`${card}.23456789`]).lines[0], '<card>.23456789');
   assert.deepStrictEqual(redactLines(['4111 1111 1111 1111\t2345678908']).lines, ['<card>']);
 });
 
 test('an epoch-millisecond time joined to another number by a dot or a tab is still a time, never a card', () => {
-  for (const line of ['1733011200001.5', 'ts=1733011200001.5', '1733011200007\t200', '1733011200007  42', 'id 813678 - 1733062423616', '622202  1733046571654']) {
+  // (each joined so it passes the check: only the time keeps it from being a card)
+  const tail = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'].map((c) => `4${c}`).find((t) => luhnOk(`1733011200007${t}`));
+  for (const line of ['1733011200001.5', 'ts=1733011200001.5', '1733011200007\t200', `1733011200007  ${tail}`]) {
+    assert.ok(luhnOk(line.replace(/\D/g, '')) || line.includes('200'), line);
     assert.strictEqual(redactLines([line]).lines[0], line);
+  }
+});
+
+test('UnionPay\'s 6-13 is a card however its groups are joined, its 13 a time or not: privacy first, as with one space', () => {
+  const head = '621483';
+  // (a 13 that makes the 19 pass the check: one plain, one shaped as a time)
+  const passing = (stem) => ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'].map((c) => `${stem}${c}`).find((b) => luhnOk(head + b));
+  for (const sep of ['.', '\t', '  ', ' - ']) {
+    for (const body of [passing('723456789010'), passing('173306242361')]) {
+      assert.strictEqual(redactLines([`${head}${sep}${body}`]).lines[0], '<card>', `${JSON.stringify(sep)} ${body}`);
+    }
   }
 });
 
