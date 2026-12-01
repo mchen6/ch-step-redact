@@ -1009,3 +1009,23 @@ test('a known over-masking: a short row joined by one dot or one tab whose 13-19
   const tabbed = grouped(withCheck('902177435610'), [4, 3, 5, 1], '\t');
   assert.deepStrictEqual(redactLines([dotted, tabbed]).lines, ['<card>', '<card>']);
 });
+
+// (the review's findings, pinned)
+test('a card beside a stretch a wide separator joins is masked whole: never its other groups left in view', () => {
+  const card = '4111 1111 1111 1111';
+  for (const sep of ['\t', '  ', ' - ', '.']) {
+    // (a number whose join with the card's last group, or first, passes the check)
+    const after = withCheck('1111' + sep.replace(/\D/g, '') + '234567890'.slice(0, 5)).slice(4);
+    for (const line of [`${card}${sep}${after}`, `${withCheck('92345678')}${sep}${card}`, `${card}${sep}${withCheck('9234567')}${sep}${card}`]) {
+      const out = redactLines([line]).lines[0];
+      assert.ok(!/\d{4}[ -]\d{4}/.test(out) && !out.includes('1111 1111'), `${JSON.stringify(line)} -> ${JSON.stringify(out)}`);
+    }
+  }
+  assert.deepStrictEqual(redactLines(['4111 1111 1111 1111\t2345678908']).lines, ['<card>']);
+});
+
+test('an epoch-millisecond time joined to another number by a dot or a tab is still a time, never a card', () => {
+  for (const line of ['1733011200001.5', 'ts=1733011200001.5', '1733011200007\t200', '1733011200007  42']) {
+    assert.strictEqual(redactLines([line]).lines[0], line);
+  }
+});
