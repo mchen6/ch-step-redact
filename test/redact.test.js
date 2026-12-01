@@ -231,6 +231,30 @@ test('a card with a one-digit group is masked: 4222 2222 2222 2, 4-4-4-4-1, 4 11
   }
 });
 
+test('a card written digit by digit is masked, and a card after 100 one-digit groups', () => {
+  assert.strictEqual(redactLines(['card 4 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1']).lines[0], 'card <card>');
+  const out = redactLines([`${'1 '.repeat(100)}4111 1111 1111 1111`]).lines[0];
+  assert.ok(out.includes('<card>') && !out.includes('4111'), out.slice(-40));
+});
+
+test('a 19-digit card written 4-4-4-4-3 whose first 16 also pass the check is masked whole', () => {
+  let tail = null;
+  for (let t = 100; t < 1000; t++) if (luhnOk(`4111111111111111${t}`)) { tail = String(t); break; }
+  assert.strictEqual(redactLines([`card 4111 1111 1111 1111 ${tail}`]).lines[0], 'card <card>');
+});
+
+test('UnionPay\'s other range, 81: a 6-13 card is masked, and a pid from 81 before a time is masked too (privacy first); from 60 it stays a time', () => {
+  let card = null;
+  for (let t = 1000000123400; t < 1000000123500; t++) if (luhnOk(`810000${t}`)) { card = `810000 ${t}`; break; }
+  assert.strictEqual(redactLines([`card ${card}`]).lines[0], 'card <card>');
+  let pid81 = null;
+  for (let p = 810000; p < 810100; p++) if (luhnOk(`${p}1700000999999`)) { pid81 = p; break; }
+  assert.strictEqual(redactLines([`pid ${pid81} 1700000999999`]).lines[0], 'pid <card>');
+  let pid60 = null;
+  for (let p = 600000; p < 600100; p++) if (luhnOk(`${p}1700000999999`)) { pid60 = p; break; }
+  assert.strictEqual(redactLines([`pid ${pid60} 1700000999999`]).lines[0], `pid ${pid60} 1700000999999`);
+});
+
 test('a UnionPay card written 6-13 is masked; a pid before a time is not a card', () => {
   const head = '622848'; let tail = null;
   for (let t = 1000000123400; t < 1000000123500; t++) if (luhnOk(`${head}${t}`)) { tail = String(t); break; }
@@ -249,7 +273,9 @@ test('the bounds: 13 to 19 digits; a time is 13 digits from 1 wherever it stands
   assert.strictEqual(redactLines([`n ${twelve}`]).lines[0], `n ${twelve}`, '12');
   assert.strictEqual(redactLines([`n ${fourteen}`]).lines[0], 'n <card>', '14 from 1 is no time');
   assert.strictEqual(redactLines([`n ${thirteenFrom2}`]).lines[0], 'n <card>', '13 from 2 is no time');
-  assert.strictEqual(redactLines(['n 4111 1700000999999']).lines[0], 'n 4111 1700000999999', 'a time second is still a time');
+  let p4 = null;
+  for (let p = 4100; p < 4200; p++) if (luhnOk(`${p}1700000999999`)) { p4 = p; break; }
+  assert.strictEqual(redactLines([`n ${p4} 1700000999999`]).lines[0], `n ${p4} 1700000999999`, 'a time second is still a time, Luhn-valid joined');
   for (const line of ['x4111111111111111', '4111111111111111x']) assert.strictEqual(redactLines([line]).lines[0], line, line);
   // (a 12-digit group in a longer run is no card on its own)
   let pp = null;
@@ -275,6 +301,7 @@ test('a long line of digits within the limit is read and cut, never omitted: one
   assert.ok(r.lines[0].startsWith('7777') && r.lines[0].length <= 500 && !r.lines[0].includes('<card>'), r.lines[0].slice(0, 40));
   // (zeros pass the check, so the run is masked, as main masks it)
   assert.ok(!r.lines.some((l) => /omitted/.test(l)), JSON.stringify(r.lines.map((l) => l.slice(0, 40))));
+  assert.ok(r.lines[1].includes('<card>'), r.lines[1].slice(0, 40));
 });
 
 test('a short bare user before @ is not a credential: git+ssh stays', () => {
