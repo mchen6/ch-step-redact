@@ -208,6 +208,14 @@ test('a time beside other digits is kept, and a card in groups after a time is s
   assert.strictEqual(r.counts.card, 2);
 });
 
+test('a very long run of digits is read in one pass: 200,000 digits before a letter; a card after many short groups', () => {
+  const r = redactLines([`${'7'.repeat(200000)}x`, `${'1 '.repeat(100)}4111 1111 1111 1111`]);
+  assert.ok(!r.lines[0].includes('<card>'), r.lines[0].slice(0, 60));
+  assert.ok(r.lines[1].endsWith(' <card>') && !r.lines[1].includes('4111'), r.lines[1].slice(-40));
+  // (a card written digit by digit is still one)
+  assert.deepStrictEqual(redactLines(['card 4 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1']).lines, ['card <card>']);
+});
+
 test('a short bare user before @ is not a credential: git+ssh stays', () => {
   const r = redactLines(['npm error command git --no-replace-objects ls-remote ssh://' + 'git@github.com/o/r.git']);
   assert.deepStrictEqual(r.lines, ['npm error command git --no-replace-objects ls-remote ssh://' + 'git@github.com/o/r.git']);
