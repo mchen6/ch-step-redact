@@ -2,7 +2,7 @@
 
 countinghouse step module: masks the secrets and personal data its rules recognise in text lines, before they reach a result; a reduction by patterns, not a guarantee.
 
-Its card rule leaves an unbroken 13-digit number starting with 1 as it is, read as a time in milliseconds, so another number of that shape (some national ID numbers, say) isn't masked. A card is masked with its groups joined by a space, a dash, a dot, a tab or a doubled separator; a short row of numbers joined by one such separator whose digits pass the same check (about one in ten that add up to 13-19 digits) is masked as a card too.
+Its card rule leaves an unbroken 13-digit number starting with 1 as it is, read as a time in milliseconds, so another number of that shape (some national ID numbers, say) isn't masked. A card is masked with its groups joined by a space, a dash, a dot, a tab or a doubled separator, unless another number is joined to it by that same separator; a short row of numbers joined by one such separator whose digits pass the same check (about one in ten that add up to 13-19 digits) is masked as a card too.
 
 **Status: preview.** Runs on [countinghouse](https://github.com/mchen6/countinghouse)
 8.0 or later. A step module of the countinghouse client packs: a `part`, loaded by a scenario and never listed to the model on its own.

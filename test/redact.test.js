@@ -1013,19 +1013,28 @@ test('a known over-masking: a short row joined by one dot or one tab whose 13-19
 // (the review's findings, pinned)
 test('a card beside a stretch a wide separator joins is masked whole: never its other groups left in view', () => {
   const card = '4111 1111 1111 1111';
-  for (const sep of ['\t', '  ', ' - ', '.']) {
-    // (a number whose join with the card's last group, or first, passes the check)
-    const after = withCheck('1111' + sep.replace(/\D/g, '') + '234567890'.slice(0, 5)).slice(4);
-    for (const line of [`${card}${sep}${after}`, `${withCheck('92345678')}${sep}${card}`, `${card}${sep}${withCheck('9234567')}${sep}${card}`]) {
-      const out = redactLines([line]).lines[0];
-      assert.ok(!/\d{4}[ -]\d{4}/.test(out) && !out.includes('1111 1111'), `${JSON.stringify(line)} -> ${JSON.stringify(out)}`);
+  // (a neighbour whose join with the card's last group, or its first, passes the check: the stretch is a candidate)
+  for (const sep of ['\t', '  ', ' - ']) {
+    const after = withCheck('111123456789').slice(4);
+    // (a digit before 4111 that makes the join pass)
+    const before = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'].map((c) => `92345678${c}`).find((h) => luhnOk(`${h}4111`));
+    assert.ok(luhnOk(`1111${after}`) && luhnOk(`${before}4111`), 'the joins pass the check');
+    for (const [line, want] of [[`${card}${sep}${after}`, '<card>'], [`${before}${sep}${card}`, '<card>']]) {
+      assert.strictEqual(redactLines([line]).lines[0], want, JSON.stringify(line));
     }
   }
   assert.deepStrictEqual(redactLines(['4111 1111 1111 1111\t2345678908']).lines, ['<card>']);
 });
 
 test('an epoch-millisecond time joined to another number by a dot or a tab is still a time, never a card', () => {
-  for (const line of ['1733011200001.5', 'ts=1733011200001.5', '1733011200007\t200', '1733011200007  42']) {
+  for (const line of ['1733011200001.5', 'ts=1733011200001.5', '1733011200007\t200', '1733011200007  42', 'id 813678 - 1733062423616', '622202  1733046571654']) {
     assert.strictEqual(redactLines([line]).lines[0], line);
   }
+});
+
+test('a decimal joined by one dot is never a card, whatever its digits; a dotted card has three groups or more', () => {
+  const d = withCheck('123456789012345');
+  // (its fraction alone under 13 digits: only the joined decimal could read as a card)
+  for (const line of [`${d.slice(0, 7)}.${d.slice(7)}`, `{"ms":${d.slice(0, 4)}.${d.slice(4)}}`]) assert.strictEqual(redactLines([line]).lines[0], line);
+  assert.strictEqual(redactLines([`${d.slice(0, 4)}.${d.slice(4, 10)}.${d.slice(10)}`]).lines[0], '<card>');
 });
