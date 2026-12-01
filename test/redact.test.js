@@ -208,12 +208,73 @@ test('a time beside other digits is kept, and a card in groups after a time is s
   assert.strictEqual(r.counts.card, 2);
 });
 
-test('a very long run of digits is read in one pass: 200,000 digits before a letter; a card after many short groups', () => {
-  const r = redactLines([`${'7'.repeat(200000)}x`, `${'1 '.repeat(100)}4111 1111 1111 1111`]);
-  assert.ok(!r.lines[0].includes('<card>'), r.lines[0].slice(0, 60));
-  assert.ok(r.lines[1].endsWith(' <card>') && !r.lines[1].includes('4111'), r.lines[1].slice(-40));
-  // (a card written digit by digit is still one)
-  assert.deepStrictEqual(redactLines(['card 4 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1']).lines, ['card <card>']);
+// (the privacy review of the card scan) every group of any candidate is
+// masked, overlapping candidates as one: a chance Luhn-valid run beside a
+// real card never leaves the card's other groups in view
+const luhnOk = (d) => [...d].reverse().reduce((t, c, i) => { let x = Number(c); if (i % 2) { x *= 2; if (x > 9) x -= 9; } return t + x; }, 0) % 10 === 0;
+const withCheck = (head) => { for (let c = 0; c < 10; c++) if (luhnOk(`${head}${c}`)) return `${head}${c}`; return null; };
+test('a card beside other digits is masked whole: a phone after it, an Amex after a 16, a 16 after an Amex', () => {
+  const r = redactLines(['charge failed for 4111 1111 1111 1111 200-555-0102']);
+  assert.ok(!/4111|1111/.test(r.lines[0]), r.lines[0]);
+  assert.match(r.lines[0], /<card>/);
+  for (const line of ['card 4111 1111 1111 1111 3782 822463 10005', 'card 3782 822463 10005 4111 1111 1111 1111']) {
+    const out = redactLines([line]).lines[0];
+    assert.ok(!/4111|1111|3782|822463|10005/.test(out), out);
+  }
+});
+
+test('a card with a one-digit group is masked: 4222 2222 2222 2, 4-4-4-4-1, 4 111 111 111 111 111', () => {
+  const sixteen = '4111111111111111';
+  const seventeen = withCheck('4111111111111111');
+  for (const line of ['card 4222 2222 2222 2', `card ${seventeen.slice(0, 4)} ${seventeen.slice(4, 8)} ${seventeen.slice(8, 12)} ${seventeen.slice(12, 16)} ${seventeen.slice(16)}`, `card ${sixteen[0]} ${sixteen.slice(1, 4)} ${sixteen.slice(4, 7)} ${sixteen.slice(7, 10)} ${sixteen.slice(10, 13)} ${sixteen.slice(13)}`]) {
+    assert.ok(!/\d{3}/.test(redactLines([line]).lines[0].replace('card ', '')), `${line} -> ${redactLines([line]).lines[0]}`);
+  }
+});
+
+test('a UnionPay card written 6-13 is masked; a pid before a time is not a card', () => {
+  const head = '622848'; let tail = null;
+  for (let t = 1000000123400; t < 1000000123500; t++) if (luhnOk(`${head}${t}`)) { tail = String(t); break; }
+  assert.strictEqual(redactLines([`card ${head} ${tail}`]).lines[0], 'card <card>');
+  let pid = null;
+  for (let p = 123400; p < 123500; p++) if (luhnOk(`${p}1700000999999`)) { pid = p; break; }
+  assert.strictEqual(redactLines([`pid ${pid} 1700000999999`]).lines[0], `pid ${pid} 1700000999999`);
+});
+
+test('the bounds: 13 to 19 digits; a time is 13 digits from 1 wherever it stands; a card run reads only between non-word characters', () => {
+  const nineteen = withCheck('601100099013942400'); const twenty = withCheck('6011000990139424001');
+  const twelve = withCheck('41111111111'); const fourteen = withCheck('1111111111111');
+  const thirteenFrom2 = withCheck('211111111111');
+  assert.strictEqual(redactLines([`n ${nineteen}`]).lines[0], 'n <card>', '19');
+  assert.strictEqual(redactLines([`n ${twenty}`]).lines[0], `n ${twenty}`, '20');
+  assert.strictEqual(redactLines([`n ${twelve}`]).lines[0], `n ${twelve}`, '12');
+  assert.strictEqual(redactLines([`n ${fourteen}`]).lines[0], 'n <card>', '14 from 1 is no time');
+  assert.strictEqual(redactLines([`n ${thirteenFrom2}`]).lines[0], 'n <card>', '13 from 2 is no time');
+  assert.strictEqual(redactLines(['n 4111 1700000999999']).lines[0], 'n 4111 1700000999999', 'a time second is still a time');
+  for (const line of ['x4111111111111111', '4111111111111111x']) assert.strictEqual(redactLines([line]).lines[0], line, line);
+  // (a 12-digit group in a longer run is no card on its own)
+  let pp = null;
+  for (let p = 10; p < 100; p++) if (!luhnOk(`${p}${twelve}`)) { pp = p; break; }
+  assert.strictEqual(redactLines([`n ${pp} ${twelve}`]).lines[0], `n ${pp} ${twelve}`, '12 in a run');
+});
+
+test('overlapping candidates are masked as one: a later one reaching past an earlier one takes its groups too', () => {
+  // (five groups of four: the first four a card, the last four another)
+  let line = null;
+  for (let a = 4000; a < 4100 && line == null; a++) {
+    for (let e = 2000; e < 2100; e++) {
+      const g = [String(a), '5555', '6666', '7777', String(e)];
+      if (luhnOk(g.slice(0, 4).join('')) && luhnOk(g.slice(1).join(''))) { line = `cards ${g.join(' ')}`; break; }
+    }
+  }
+  assert.ok(line != null);
+  assert.strictEqual(redactLines([line]).lines[0], 'cards <card>', line);
+});
+
+test('a long line of digits within the limit is read and cut, never omitted: one run, and many short groups', () => {
+  const r = redactLines([`${'7'.repeat(19990)}x`, `${'0 '.repeat(9990)}`]);
+  assert.ok(r.lines[0].startsWith('7777') && r.lines[0].length <= 500 && !r.lines[0].includes('<card>'), r.lines[0].slice(0, 40));
+  // (zeros pass the check, so the run is masked, as main masks it)
+  assert.ok(!r.lines.some((l) => /omitted/.test(l)), JSON.stringify(r.lines.map((l) => l.slice(0, 40))));
 });
 
 test('a short bare user before @ is not a credential: git+ssh stays', () => {
