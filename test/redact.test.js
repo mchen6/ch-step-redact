@@ -200,6 +200,14 @@ test('a card number in a record\'s other field is still masked', () => {
   assert.strictEqual(r.counts.card, 1);
 });
 
+// (from /code-review medium) a time beside another group of digits is kept
+// too, and a card after a time is still found
+test('a time beside other digits is kept, and a card in groups after a time is still masked', () => {
+  const r = redactLines(['t 1700000999999 7', '12 1700000999999', '1700000999999 4111 1111 1111 1111', '1700000999999 4111-1111-1111-1111']);
+  assert.deepStrictEqual(r.lines, ['t 1700000999999 7', '12 1700000999999', '1700000999999 <card>', '1700000999999 <card>']);
+  assert.strictEqual(r.counts.card, 2);
+});
+
 test('a short bare user before @ is not a credential: git+ssh stays', () => {
   const r = redactLines(['npm error command git --no-replace-objects ls-remote ssh://' + 'git@github.com/o/r.git']);
   assert.deepStrictEqual(r.lines, ['npm error command git --no-replace-objects ls-remote ssh://' + 'git@github.com/o/r.git']);
