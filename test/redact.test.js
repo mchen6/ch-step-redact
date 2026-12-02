@@ -976,3 +976,85 @@ test('a password after an address and a colon, before the next @, is masked (svc
   // (an address then a colon and words, with no @ after: prose, kept)
   assert.deepStrictEqual(redactLines(['mail bob@corp.com: the build failed']).lines, ['mail <email>: the build failed']);
 });
+
+// A card with its groups joined by a dot, two spaces, a tab or " - " -- not
+// only by one space or one dash -- is masked: a stretch of groups joined by
+// one and the same such separator is a card when whole (13-19 digits, the
+// Luhn check, not a time). Measured on 129 CI logs of 7 repositories (86,748
+// lines): no line changes; on long rows of decimals, versions or two-spaced
+// numbers, nothing is masked; a short row joined by one such separator whose
+// digits add up to 13-19 passes the check about one time in ten (below).
+const SEPARATED = [[withCheck('411111111111111'), [4, 4, 4, 4]], [withCheck('37828224631000'), [4, 6, 5]], [withCheck('3056930902590'), [4, 6, 4]], [withCheck('400000000000000000'), [4, 4, 4, 4, 3]]];
+const grouped = (digits, sizes, sep) => { const out = []; let at = 0; for (const s of sizes) { out.push(digits.slice(at, at + s)); at += s; } return out.join(sep); };
+for (const sep of ['.', '  ', '\t', ' - ']) {
+  test(`a card whose groups a ${JSON.stringify(sep)} joins is masked: alone, in text, beside other numbers`, () => {
+    for (const [digits, sizes] of SEPARATED) {
+      const c = grouped(digits, sizes, sep);
+      for (const [line, want] of [[c, '<card>'], [`card: ${c} exp 12/29`, 'card: <card> exp 12/29'], [`7 ${c} 3`, '7 <card> 3'], [`id 1 2 ${c} 9 8`, 'id 1 2 <card> 9 8']]) {
+        assert.strictEqual(redactLines([line]).lines[0], want, JSON.stringify(line));
+      }
+    }
+  });
+}
+
+test('long rows of decimals, versions and two-spaced numbers are no card', () => {
+  for (const row of ['0.42 13.07 7.91 102.55 6.30 88.12 4.04 19.99 250.10 3.33 71.25 9.80', '12.50  7.25  103.75  4.00  66.10  8.95  21.40  5.55',
+    '1532  88  40211  7  9034  615  23  70011  402  9  1288  56', '1.2.3 4.10.0 0.21.7 22.3.1 3.0.12 1.14.2']) {
+    assert.strictEqual(redactLines([row]).lines[0], row);
+  }
+});
+
+test('a known over-masking: a short row joined by one dot or one tab whose 13-19 digits pass the check reads as a card', () => {
+  const dotted = grouped(withCheck('48213071955271'), [4, 5, 6], '.');
+  const tabbed = grouped(withCheck('902177435610'), [4, 3, 5, 1], '\t');
+  assert.deepStrictEqual(redactLines([dotted, tabbed]).lines, ['<card>', '<card>']);
+});
+
+// (the review's findings, pinned)
+test('a card beside a stretch a wide separator joins is masked whole: never its other groups left in view', () => {
+  const card = '4111 1111 1111 1111';
+  // (a neighbour whose join with the card's last group, or its first, passes the check: the stretch is a candidate)
+  for (const sep of ['\t', '  ', ' - ']) {
+    const after = withCheck('111123456789').slice(4);
+    // (a digit before 4111 that makes the join pass)
+    const before = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'].map((c) => `92345678${c}`).find((h) => luhnOk(`${h}4111`));
+    assert.ok(luhnOk(`1111${after}`) && luhnOk(`${before}4111`), 'the joins pass the check');
+    for (const [line, want] of [[`${card}${sep}${after}`, '<card>'], [`${before}${sep}${card}`, '<card>']]) {
+      assert.strictEqual(redactLines([line]).lines[0], want, JSON.stringify(line));
+    }
+  }
+  // (two cards with a number between them, each separator: both masked, never a group of either in view)
+  for (const sep of ['\t', '  ', ' - ', '.']) {
+    const out = redactLines([`${card}${sep}92345674${sep}${card}`]).lines[0];
+    assert.ok(!/1111/.test(out) && (out.match(/<card>/g) || []).length >= 1, `${JSON.stringify(sep)} -> ${JSON.stringify(out)}`);
+  }
+  assert.strictEqual(redactLines([`${card}.23456789`]).lines[0], '<card>.23456789');
+  assert.deepStrictEqual(redactLines(['4111 1111 1111 1111\t2345678908']).lines, ['<card>']);
+});
+
+test('an epoch-millisecond time joined to another number by a dot or a tab is still a time, never a card', () => {
+  // (each joined so it passes the check: only the time keeps it from being a card)
+  const tail = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'].map((c) => `4${c}`).find((t) => luhnOk(`1733011200007${t}`));
+  for (const line of ['1733011200001.5', 'ts=1733011200001.5', '1733011200007\t200', `1733011200007  ${tail}`]) {
+    assert.ok(luhnOk(line.replace(/\D/g, '')) || line.includes('200'), line);
+    assert.strictEqual(redactLines([line]).lines[0], line);
+  }
+});
+
+test('UnionPay\'s 6-13 is a card however its groups are joined, its 13 a time or not: privacy first, as with one space', () => {
+  const head = '621483';
+  // (a 13 that makes the 19 pass the check: one plain, one shaped as a time)
+  const passing = (stem) => ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'].map((c) => `${stem}${c}`).find((b) => luhnOk(head + b));
+  for (const sep of ['.', '\t', '  ', ' - ']) {
+    for (const body of [passing('723456789010'), passing('173306242361')]) {
+      assert.strictEqual(redactLines([`${head}${sep}${body}`]).lines[0], '<card>', `${JSON.stringify(sep)} ${body}`);
+    }
+  }
+});
+
+test('a decimal joined by one dot is never a card, whatever its digits; a dotted card has three groups or more', () => {
+  const d = withCheck('123456789012345');
+  // (its fraction alone under 13 digits: only the joined decimal could read as a card)
+  for (const line of [`${d.slice(0, 7)}.${d.slice(7)}`, `{"ms":${d.slice(0, 4)}.${d.slice(4)}}`]) assert.strictEqual(redactLines([line]).lines[0], line);
+  assert.strictEqual(redactLines([`${d.slice(0, 4)}.${d.slice(4, 10)}.${d.slice(10)}`]).lines[0], '<card>');
+});
