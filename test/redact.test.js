@@ -1312,3 +1312,22 @@ test('a line that held an invisible character shows nothing the line as written 
     assert.strictEqual(r.counts.secret, secret, JSON.stringify(line.slice(0, 80)));
   }
 });
+
+test('a line a key block changed is masked as written too, and an END an invisible character splits closes no block', () => {
+  const zw = '​';
+  const card = '4111' + '1111' + '1111' + '1111';
+  for (const [lines, want, secret] of [
+    [[`x${zw}${card} ${BEGIN}`], ['<secret>'], 1],
+    [[BEGIN, KEY_BODY, `${END} x${zw}${card}`], ['<privateKey>  <secret>'], 1],
+    [[`{"key": "${BEGIN}${KEY_BODY}${END}", "n": "x${zw}${card}"}`], ['{"key": "<privateKey>", "n":  <secret>'], 1],
+    [[BEGIN, KEY_BODY, `-----END RSA PRIV${zw}ATE KEY-----`, 'plain body line', 'x'], ['<privateKey>'], 0],
+    [[`-----BEGIN RSA PRIV${zw}ATE KEY-----`, 'plain body line', END, 'after'], ['<privateKey>', 'after'], 0],
+    [[BEGIN, `MII${zw}AAAA`, `plain${zw} body`, END, 'after'], ['<privateKey>', 'after'], 0],
+    [[BEGIN, KEY_BODY, `x${zw}${card} ${END}`], ['<privateKey>'], 0]
+  ]) {
+    const r = redactLines(lines);
+    assert.deepStrictEqual(r.lines, want, JSON.stringify(lines));
+    assert.strictEqual(r.counts.secret, secret, JSON.stringify(lines));
+    assert.strictEqual(r.counts.privateKey, 1, JSON.stringify(lines));
+  }
+});
