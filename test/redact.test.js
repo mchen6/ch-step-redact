@@ -1109,6 +1109,70 @@ test('a zero-width character inside a token or a secret is removed and the token
   // (text with no token keeps its words; the invisible characters go)
   assert.deepStrictEqual(redactLines([`hel${zw}lo wor\u00adld`]).lines, ['hello world']);
 });
+test('every format character and every one Unicode says to show nothing for is removed from a token: the token is masked', () => {
+  // (written out, not read from the code: a shorthand format control, an
+  // Arabic number sign, a Mongolian variation selector, a Khmer inherent
+  // vowel, an Arabic end of ayah, a Syriac abbreviation mark, an Egyptian
+  // hieroglyph joiner, an Arabic pound mark, and the zero-width space)
+  for (const c of ['\u{1bca0}', '\u0600', '\u180b', '\u17b4', '\u06dd', '\u070f', '\u{13430}', '\u0890', '\u200b']) {
+    const line = `${GHP.slice(0, 20)}${c}${GHP.slice(20)}`;
+    assert.deepStrictEqual(redactLines([line]).lines, ['<githubToken>'], JSON.stringify(line));
+  }
+});
+test('a zero-width character inside a secret\'s name is read both ways, a space and nothing: what either reading masks is masked', () => {
+  const zw = '\u200b';
+  const pw = 'pass' + 'word';
+  for (const [line, want, secrets] of [
+    // (the name read whole assigns the value)
+    [`pass${zw}word=hunter2xyz`, 'pass word=<secret>', 1],
+    [`secret${zw}_key=hunter2xyz`, 'secret _key=<secret>', 1],
+    [`PASS${zw}WORD="hunter2xyz"`, 'PASS WORD="<secret>"', 1],
+    [`"pass${zw}word": "hunter2xyz"`, '"pass word": "<secret>"', 1],
+    // (a flag's name read whole takes the next word; read as a space, the
+    // word after the run is the value)
+    [`--pass${zw}word hunter2xyz`, '--pass <secret> <secret>', 2],
+    // (a value after its name, which read whole is a name too)
+    [`--${pw}${zw}mysecret tail`, `--${pw} <secret> <secret>`, 2],
+    [`--${pw}${zw}mysecret`, `--${pw} <secret>`, 1],
+    // (read whole, no name: one reading)
+    [`--${pw}${zw}hunter2xyz`, `--${pw} <secret>`, 1]
+  ]) {
+    const r = redactLines([line]);
+    assert.deepStrictEqual(r.lines, [want], JSON.stringify(line));
+    assert.strictEqual(r.counts.secret, secrets, JSON.stringify(line));
+  }
+  // (two places on one line, and a marker kept)
+  assert.deepStrictEqual(redactLines([`##[debug]--pass${zw}word a1b2c3d4 --${pw}${zw}mysecret tail`]).lines,
+    ['##[debug]--pass <secret> <secret> --' + pw + ' <secret> <secret>']);
+});
+test('a split name after a private key block is read both ways; on a line a block changed, it is masked from there to the end', () => {
+  const zw = '\u200b';
+  const body = 'MIIEowIBAAKCAQEA' + 'q'.repeat(48);
+  // (the block's inner lines dropped: the line after it is still its own)
+  assert.deepStrictEqual(redactLines([BEGIN, body, body, END, `--pass${zw}word hunter2xyz`]).lines,
+    ['<privateKey>', '--pass <secret> <secret>']);
+  // (on the block's first line, before it)
+  const r = redactLines([`x --pass${zw}word v ${BEGIN}`, body, END]);
+  assert.deepStrictEqual(r.lines, ['x --pass <secret>']);
+  assert.strictEqual(r.counts.secret, 1);
+  // (after the block, on its last line: from the block's tag)
+  assert.deepStrictEqual(redactLines([`x ${BEGIN}`, body, `${END} --pass${zw}word v`]).lines, ['x  <secret>']);
+});
+test('a split name whose word after the run is longer than is read is masked from its place to the end', () => {
+  const zw = '\u200b';
+  // (65 characters after the run: the first 64 end in _, no name)
+  const word = 'word' + '_abcdefghi'.repeat(5) + '_abcdefgh_x';
+  const r = redactLines([`keep pass${zw}${word}=hunter2xyz`]);
+  assert.deepStrictEqual(r.lines, ['keep pass <secret>']);
+  assert.strictEqual(r.counts.secret, 1);
+});
+test('a line with more split names than are read both ways is masked from the first one to its end', () => {
+  const zw = '\u200b';
+  const line = 'keep ' + Array.from({length: 9}, () => `--pass${zw}word v`).join(' ');
+  const r = redactLines([line]);
+  assert.deepStrictEqual(r.lines, ['keep --pass <secret>']);
+  assert.strictEqual(r.counts.secret, 1);
+});
 test('a value assigned at a line\'s start runs to the line\'s end: an INI or .env value holding spaces is masked whole', () => {
   const pw = 'PASS' + 'WORD';
   for (const [line, want] of [

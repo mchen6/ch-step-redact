@@ -5,7 +5,7 @@
 // the seed makes a run repeatable.)
 const test = require('node:test');
 const assert = require('node:assert');
-const {scans} = require('../lib/rules');
+const {scans, NAME_END} = require('../lib/rules');
 
 // a small seeded generator (an LCG): the same cases on every run
 const random = (seed) => {
@@ -81,8 +81,13 @@ test('the invisible-character pass answers as its plain form did', () => {
   // run read from the next 48 characters with their runs taken out)
   const MID = /[A-Za-z0-9_-]{16}$/;
   const TAIL = /(?:\b(?:AKIA|ASIA)[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}|npm_[A-Za-z0-9]{36}|v1\.[0-9a-f]{40}|(?<![0-9a-f])[0-9a-f]{40})$/;
-  const {ZERO_WIDTH, FILLER, GAP_WORD, TOKEN_HEAD, nameEnds} = scans;
-  const plain = (line) => {
+  // (written out, not read from the code, so a change there is held here)
+  const ZERO_WIDTH = /[\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]+/gu;
+  const FILLER = /[\u115f\u1160\u2800\u3164\uffa0]/u;
+  const GAP_WORD = /[0-9A-Za-z_+/]/;
+  const TOKEN_HEAD = /^(?:gh[oprsu]_|github_pat_|glpat-|xox[baprs]-|[sr]k_(?:live|test)_|sk-|AIza|npm_|hf_|do[opr]_v1_|AKIA|ASIA|eyJ|MII|MIG|MHc|b3BlbnNzaC1rZXktdjE|v1\.|(?:[Bb]earer|BEARER|[Bb]asic|BASIC)\s)/;
+  const nameEnds = (tail) => /pass|pwd|auth|secret|token|key|credential|bearer|basic/i.test(tail) && NAME_END.test(tail);
+  const plain = (line, splits = []) => {
     const runs = new RegExp(ZERO_WIDTH.source, 'gu');
     const any = new RegExp(ZERO_WIDTH.source, 'gu');
     if (!new RegExp(ZERO_WIDTH.source, 'u').test(line)) return line;
@@ -96,15 +101,29 @@ test('the invisible-character pass answers as its plain form did', () => {
       const lastChar = tail[tail.length - 1] || '';
       const inWord = GAP_WORD.test(lastChar) && GAP_WORD.test(ahead[0] || '');
       const glued = GAP_WORD.test(lastChar) && ((TOKEN_HEAD.test(ahead) && !MID.test(tail)) || (inWord && TAIL.test(tail)));
+      // (a split name: the word after the run, read whole from the rest
+      // with its runs out, ends a name too)
+      // (a word over 64 characters: its place recorded, the line marked)
+      const word = /^[A-Za-z0-9_-]*/.exec(line.slice(pos).replace(any, ''))[0];
+      if (inWord && nameEnds(tail) && word.length > 64) {
+        splits.push(out.length);
+        splits.long = true;
+      } else if (inWord && nameEnds(tail) && nameEnds(tail + word)) {
+        splits.push(out.length);
+      }
       if ((FILLER.test(m[0]) && !inWord) || glued || (inWord && nameEnds(tail))) out += ' ';
     }
     return out + line.slice(pos);
   };
   const rnd = random(5);
-  const pieces = ['a', 'Z', '9', ' ', '-', '_', 'ghp_', 'eyJ', 'AKIA', 'password', 'Bearer ', '=', ':', 'abcdef0123456789',
+  const pieces = ['a', 'Z', '9', ' ', '-', '_', 'ghp_', 'eyJ', 'AKIA', 'password', 'pass', 'word', 'secret', '_key', 'mysecret', '--', '_abcdefghij'.repeat(7), 'Bearer ', '=', ':', 'abcdef0123456789',
     C(0x200b), C(0x200b) + C(0x2060), C(0x3164), C(0xe0041), C(0xad), C(0xfeff), 'x'.repeat(30), C(0x200b).repeat(30), C(0xe0041).repeat(20)];
   for (let t = 0; t < 30000; t++) {
     const s = build(rnd, pieces, 25);
-    assert.strictEqual(scans.visibleText(s), plain(s), JSON.stringify(s));
+    const got = [];
+    const want = [];
+    assert.strictEqual(scans.visibleText(s, got), plain(s, want), JSON.stringify(s));
+    assert.strictEqual(got.join(), want.join(), JSON.stringify(s));
+    assert.strictEqual(got.long === true, want.long === true, JSON.stringify(s));
   }
 });
