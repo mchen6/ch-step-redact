@@ -1068,6 +1068,17 @@ test('a JWT right after a word character is masked; the word before it stays', (
     assert.strictEqual(r.counts.jwt, 1, line);
   }
 });
+test('a JWT that Bearer, a URL\'s userinfo or an address takes is masked whole', () => {
+  for (const [line, want] of [
+    [`Bearer abc123${JWT}`, '<token>'],
+    [`https://abc123${JWT}@h.invalid/`, 'https://<basicAuth>@h.invalid/'],
+    [`mail abc123${JWT}@h.invalid`, 'mail <email>']
+  ]) {
+    const r = redactLines([line]);
+    assert.deepStrictEqual(r.lines, [want], line);
+    assert.strictEqual(r.counts.jwt, 0, line);
+  }
+});
 test('a raw @ in a URL password is masked to the authority\'s last @ (a pin: masked before 1.1 too)', () => {
   const pw = 'Zq9' + 'Wx7ab';
   for (const [line, want] of [
