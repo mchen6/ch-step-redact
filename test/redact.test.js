@@ -1437,3 +1437,11 @@ test('closing punctuation after a value an earlier form masked, or after a value
     [`{ password: ${GHP} }`, `{ password: <githubToken> }`]
   ]) assert.deepStrictEqual(redactLines([line]).lines, [want], line);
 });
+
+test('a line that held invisible characters shows nothing past where the line as written is cut', () => {
+  const zw = '​';
+  const r1 = redactLines([zw.repeat(480) + 'x'.repeat(600)]);
+  assert.ok(!r1.lines[0].includes('x'.repeat(20)), r1.lines[0].slice(0, 60));
+  const r2 = redactLines([zw.repeat(480) + 'word '.repeat(120)]);
+  assert.ok((r2.lines[0].match(/word/g) || []).length <= 4, r2.lines[0].slice(0, 60));
+});
