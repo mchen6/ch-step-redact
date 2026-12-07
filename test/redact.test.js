@@ -1192,6 +1192,23 @@ test('a value assigned at a line\'s start runs to the line\'s end: an INI or .en
   assert.deepStrictEqual(redactLines([`run DB_${pw}=abc next`]).lines, [`run DB_${pw}=<secret> next`]);
   assert.deepStrictEqual(redactLines([`PG${pw}=abc psql -h db`]).lines, [`PG${pw}=<secret> psql -h db`]);
   for (const line of ['pass = 10', 'pass = 10 of 12', 'auth_mode = basic only', 'secret = true']) assert.deepStrictEqual(redactLines([line]).lines, [line], line);
+  for (const line of ['tokens = 512 of 4096', 'secrets = 3 of 4']) assert.deepStrictEqual(redactLines([line]).lines, [line], line);
+  assert.deepStrictEqual(redactLines(['tokens = Zq9 Wx7 ab']).lines, ['tokens = <secret>']);
+});
+test('a value that runs to the line\'s end, or is quoted, is masked whole when it starts with a token', () => {
+  const pw = 'pass' + 'word';
+  for (const [line, want] of [
+    [`${pw} = ${GHP} Zq9 Wx7`, `${pw} = <githubToken> <secret>`],
+    [`token: ${GHP} Zq9 Wx7`, 'token: <githubToken> <secret>'],
+    [`${pw} = "${GHP} Zq9"`, `${pw} = "<githubToken> <secret>"`],
+    [`run ${pw}="${GHP} Zq9" next`, `run ${pw}="<githubToken> <secret>" next`]
+  ]) assert.deepStrictEqual(redactLines([line]).lines, [want], line);
+  // (a token alone, or two tags, or a shell's value to its first space: as before)
+  for (const [line, want] of [
+    [`${pw} = ${GHP}`, `${pw} = <githubToken>`],
+    [`${pw} = ${GHP} ${AWS}`, `${pw} = <githubToken> <awsKey>`],
+    [`DB_${pw.toUpperCase()}=${GHP} psql`, `DB_${pw.toUpperCase()}=<githubToken> psql`]
+  ]) assert.deepStrictEqual(redactLines([line]).lines, [want], line);
 });
 test('a bare key body\'s short unpadded tail is masked when its END follows, and the END goes with the block', () => {
   const b64 = (n, i) => Buffer.alloc(n, i).toString('base64');
