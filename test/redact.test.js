@@ -1294,3 +1294,21 @@ test('a bare key body\'s short unpadded tail is masked when its END follows, and
   // (with no END after it, a short line that doesn't look like a tail stays, as before)
   assert.deepStrictEqual(redactLines([first, 'Done', 'next']).lines, ['<privateKey>', 'Done', 'next']);
 });
+
+test('a line that held an invisible character shows nothing the line as written masks, wherever the same text stands', () => {
+  const zw = '​';
+  const card = '4111' + '1111' + '1111' + '1111';
+  const pw = 'PASS' + 'WORD';
+  for (const [line, want, secret] of [
+    [`build-0123456789abcdef${zw}${GHP} tail build-0123456789abcdef${GHP}`, '<secret>', 1],
+    [`${pw}=abc${zw}sk-prod deploy to sk-prod`, `${pw}=<secret>  <secret>`, 2],
+    [`${pw}=abc${zw}sk-prod deploy to xsk-prodx`, `${pw}=<secret>  <secret>`, 2],
+    [`<x${zw}${card}>`, '<secret>', 1],
+    [`<${'a'.repeat(16)}${zw}${AWS}>`, '<secret>', 1],
+    ['<Zq9Wx7abc>' + zw.repeat(20000), '<secret>', 1]
+  ]) {
+    const r = redactLines([line]);
+    assert.deepStrictEqual(r.lines, [want], JSON.stringify(line.slice(0, 80)));
+    assert.strictEqual(r.counts.secret, secret, JSON.stringify(line.slice(0, 80)));
+  }
+});
