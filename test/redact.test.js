@@ -1183,6 +1183,7 @@ test('a value assigned at a line\'s start runs to the line\'s end: an INI or .en
     [`DB_${pw} =Zq9 Wx7 ab`, `DB_${pw} =<secret>`],
     [`DB_${pw}= Zq9 Wx7 ab`, `DB_${pw}= <secret>`],
     [`  secret = two words here`, '  secret = <secret>'],
+    [`  - ${pw.toLowerCase()} = Zq9 Wx7 ab`, `  - ${pw.toLowerCase()} = <secret>`],
     [`##[debug]api_key = a b c`, '##[debug]api_key = <secret>'],
     [`DB_${pw}="Zq9 Wx7" ; note`, `DB_${pw}="<secret>" ; note`]
   ]) {
