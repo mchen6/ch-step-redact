@@ -1148,6 +1148,20 @@ test('a zero-width character inside a secret\'s name is read both ways, a space 
   assert.deepStrictEqual(redactLines([`##[debug]--pass${zw}word a1b2c3d4 --${pw}${zw}mysecret tail`]).lines,
     ['##[debug]--pass <secret> <secret> --' + pw + ' <secret> <secret>']);
 });
+test('every invisible run written as a space after a secret\'s name records its place', () => {
+  const {scans} = require('../lib/rules');
+  const zw = '\u200b';
+  const pw = 'PASS' + 'WORD';
+  for (const [line, want] of [
+    [`DB_${pw}=top-secret${zw}sauce99`, `DB_${pw}=<secret> <secret>`],
+    [`https://${userinfo('ci', `my-pass${zw}word99`)}@db.example.invalid/x`, '<secret>']
+  ]) {
+    const splits = [];
+    scans.visibleText(line, splits);
+    assert.strictEqual(splits.length, 1, JSON.stringify(line));
+    assert.deepStrictEqual(redactLines([line]).lines, [want], JSON.stringify(line));
+  }
+});
 test('a split name after a private key block is read both ways; on a line a block changed, it is masked from there to the end', () => {
   const zw = '\u200b';
   const body = 'MIIEowIBAAKCAQEA' + 'q'.repeat(48);

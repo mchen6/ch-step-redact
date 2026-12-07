@@ -129,15 +129,12 @@ test('the invisible-character pass answers as its plain form did', () => {
       const lastChar = tail[tail.length - 1] || '';
       const inWord = GAP_WORD.test(lastChar) && GAP_WORD.test(ahead[0] || '');
       const glued = GAP_WORD.test(lastChar) && ((TOKEN_HEAD.test(ahead) && !MID.test(tail)) || (inWord && TAIL.test(tail)));
-      // (a split name: the word after the run, read whole from the rest
-      // with its runs out, ends a name too)
-      // (a word over 64 characters: its place recorded, the line marked)
+      // (a run after a name: its place recorded; a word after it over 64
+      // characters, read whole from the rest with its runs out, marks the line)
       const word = /^[A-Za-z0-9_-]*/.exec(line.slice(pos).replace(any, ''))[0];
-      if (inWord && nameEnds(tail) && word.length > 64) {
+      if (inWord && nameEnds(tail)) {
         splits.push(out.length);
-        splits.long = true;
-      } else if (inWord && nameEnds(tail) && nameEnds(tail + word)) {
-        splits.push(out.length);
+        if (word.length > 64) splits.long = true;
       }
       if (glued || (inWord && nameEnds(tail))) out += ' ';
       else if (FILLER.test(m[0]) && !inWord) out += /\S/.test(lastChar) && /\S/.test(ahead[0] || '') ? m[0] : ' ';
