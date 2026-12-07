@@ -76,6 +76,34 @@ test('the token checks on a tail match the $-anchored patterns they replaced', (
   }
 });
 
+test('the URL-encoded userinfo scan matches the regex it replaced, an encoded [ taken as a host', () => {
+  const RE = /(?:(?<=%2F%2F)|(?<![A-Za-z0-9._~%+-]))(?:[A-Za-z0-9._~+-]|%(?!3A)[0-9A-F]{2}){0,256}%3A(?!%2F%2F)(?:[^\s%&"'<>]|%[0-9A-F]{2}){1,1024}%40(?=[A-Za-z0-9]|%5B)/gi;
+  const TAG = '<basicAuth>%40';
+  const check = (s) => {
+    let n = 0;
+    const want = s.replace(RE, () => {
+      n++;
+      return TAG;
+    });
+    const got = scans.maskUrlEncodedAuth(s, TAG);
+    assert.strictEqual(got.text, want, JSON.stringify(s));
+    assert.strictEqual(got.n, n, JSON.stringify(s));
+  };
+  const rnd = random(7);
+  const pieces = ['a', 'Z', '9', '.', '-', '=', '&', ' ', '"', '%', '%3A', '%3a', '%2F%2F', '%2f%2F', '%40', '%4', '%41', '%zz', '%%',
+    'https', '%5B', '%5b', '::1', 'x'.repeat(30), '%41'.repeat(20), C(0xe9), C(9)];
+  for (let t = 0; t < 30000; t++) check(build(rnd, pieces, 16));
+  // the 256- and 1024-unit bounds, on both sides, in characters and in %XX
+  for (const u of [255, 256, 257]) {
+    check(`=${'u'.repeat(u)}%3Apw%40host`);
+    check(`=${'%41'.repeat(u)}%3Apw%40host`);
+  }
+  for (const w of [1023, 1024, 1025]) {
+    check(`=u%3A${'p'.repeat(w)}%40host`);
+    check(`=u%3A${'%41'.repeat(w)}%40host`);
+    check(`=u%3A${'p'.repeat(w - 4)}%40a%40host`);
+  }
+});
 test('the invisible-character pass answers as its plain form did', () => {
   // (the plain form: the text so far rebuilt per run, and what follows a
   // run read from the next 48 characters with their runs taken out)

@@ -1083,7 +1083,10 @@ test('URL-encoded userinfo outside a URL is masked, its host kept', () => {
   for (const [line, want] of [
     [`user${c}${pw}%40db.example.invalid`, '<basicAuth>%40db.example.invalid'],
     [`url=https${c}%2F%2Fuser${c}${pw}%40db.example.invalid%2Fx`, `url=https${c}%2F%2F<basicAuth>%40db.example.invalid%2Fx`],
-    [`next=https%3a%2f%2fsvc%40corp.invalid%3a${pw}%2540x%40db.invalid&y=1`, 'next=https%3a%2f%2f<basicAuth>%40db.invalid&y=1']
+    [`next=https%3a%2f%2fsvc%40corp.invalid%3a${pw}%2540x%40db.invalid&y=1`, 'next=https%3a%2f%2f<basicAuth>%40db.invalid&y=1'],
+    // (an IPv6 host, its bracket encoded)
+    [`postgresql${c}%2F%2Fuser${c}${pw}%40%5B::1%5D`, `postgresql${c}%2F%2F<basicAuth>%40%5B::1%5D`],
+    [`u=user${c}${pw}%40%5bfd00::1%5d`, 'u=<basicAuth>%40%5bfd00::1%5d']
   ]) {
     const r = redactLines([line]);
     assert.deepStrictEqual(r.lines, [want], line);
