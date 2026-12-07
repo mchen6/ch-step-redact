@@ -1427,3 +1427,13 @@ test('a value an earlier rule takes is masked whole before the last pass reads i
     ['A'.repeat(19) + '/aBcDeFgHiJ0123456789%3Apw%40h', '<awsKey><basicAuth>%40h']
   ]) assert.deepStrictEqual(redactLines([line]).lines, [want], line);
 });
+
+test('closing punctuation after a value an earlier form masked, or after a value with spaces, is masked with it', () => {
+  for (const [line, want] of [
+    [`{ password: ${GHP}-x ) ] }`, '{ password: <githubToken><secret>'],
+    [`{ password: ${GHP}-x ) ] } <jwt>`, '{ password: <githubToken><secret>'],
+    ['password = abc secret="x y);', 'password = <secret>'],
+    ['password = abc);', 'password = <secret>);'],
+    [`{ password: ${GHP} }`, `{ password: <githubToken> }`]
+  ]) assert.deepStrictEqual(redactLines([line]).lines, [want], line);
+});
