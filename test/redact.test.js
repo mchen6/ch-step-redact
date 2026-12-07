@@ -1176,6 +1176,22 @@ test('a line with more split names than are read both ways is masked from the fi
   assert.deepStrictEqual(r.lines, ['keep --pass <secret>']);
   assert.strictEqual(r.counts.secret, 1);
 });
+test('a line that held an invisible character is masked from the first word its own text, read with the character in place, masks', () => {
+  const zw = '\u200b';
+  const card = '4111' + '1111' + '1111' + '1111';
+  const aws = 'FAKEfake0123456789' + 'FAKEfake0123456789abcd';
+  for (const [line, want] of [
+    [`build-0123456789abcdef${zw}${GHP}`, '<secret>'],
+    [`keep card${zw}${card} tail`, 'keep  <secret>'],
+    [`id${zw}${aws}`, '<secret>'],
+    [`--pass${'word'}\ufeff!Zq9Wx7`, '<secret>'],
+    [`x-access-token:${zw}${GHP}@github.com`, 'x-access-token:<githubToken> <secret>']
+  ]) {
+    const r = redactLines([line]);
+    assert.deepStrictEqual(r.lines, [want], JSON.stringify(line));
+    assert.strictEqual(r.counts.secret, 1, JSON.stringify(line));
+  }
+});
 test('a value assigned at a line\'s start runs to the line\'s end: an INI or .env value holding spaces is masked whole', () => {
   const pw = 'PASS' + 'WORD';
   for (const [line, want] of [
