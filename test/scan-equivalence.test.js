@@ -156,3 +156,21 @@ test('the invisible-character pass answers as its plain form did', () => {
     assert.strictEqual(got.long === true, want.long === true, JSON.stringify(s));
   }
 });
+
+// (placing a reading's pieces on a line searched with indexOf, and from the
+// end with lastIndexOf; findFrom replaced both, on the line and on the line
+// reversed)
+test('the placing search answers as indexOf and, on the reversed line, as lastIndexOf', () => {
+  const rnd = random(11);
+  const pieces = ['a', 'aa', 'ab', 'b', 'ba', 'c', '=', ' ', C(0x1f600), ''];
+  for (let t = 0; t < 30000; t++) {
+    const text = build(rnd, pieces, 24);
+    const piece = build(rnd, pieces, 4);
+    const from = rnd(text.length + 2);
+    assert.strictEqual(scans.findFrom(text, piece, from), from > text.length ? -1 : text.indexOf(piece, from), JSON.stringify([text, piece, from]));
+    const before = rnd(text.length + 1);
+    if (before - piece.length < 0) continue;
+    const r = scans.findFrom(scans.reversed(text), scans.reversed(piece), text.length - before);
+    assert.strictEqual(r < 0 ? -1 : text.length - r - piece.length, text.lastIndexOf(piece, before - piece.length), JSON.stringify([text, piece, before]));
+  }
+});
