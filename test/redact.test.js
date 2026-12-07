@@ -1192,6 +1192,21 @@ test('a line that held an invisible character is masked from the first word its 
     assert.strictEqual(r.counts.secret, 1, JSON.stringify(line));
   }
 });
+test('a blank filler between two characters that are not spaces is kept as written; beside a space it is a space; inside a word it is taken out', () => {
+  const f = '\u3164';
+  const val = 'Vq7' + 'Lm2xr';
+  const pw = 'PASS' + 'WORD';
+  const after = withCheck('111123456789').slice(4);
+  for (const [line, want] of [
+    [`curl -u admin${f}:${val} https://h.invalid/`, `curl -u admin${f}:<secret> https://h.invalid/`],
+    [`DB_${pw}=top${f}-secret-sauce99`, `DB_${pw}=<secret>`],
+    [`4111 1111 1111${f} 1111  ${after}`, '4111 1111 1111   <secret>']
+  ]) {
+    const r = redactLines([line]);
+    assert.deepStrictEqual(r.lines, [want], JSON.stringify(line));
+    assert.strictEqual(r.counts.secret, 1, JSON.stringify(line));
+  }
+});
 test('a value assigned at a line\'s start runs to the line\'s end: an INI or .env value holding spaces is masked whole', () => {
   const pw = 'PASS' + 'WORD';
   for (const [line, want] of [

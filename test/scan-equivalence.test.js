@@ -139,7 +139,8 @@ test('the invisible-character pass answers as its plain form did', () => {
       } else if (inWord && nameEnds(tail) && nameEnds(tail + word)) {
         splits.push(out.length);
       }
-      if ((FILLER.test(m[0]) && !inWord) || glued || (inWord && nameEnds(tail))) out += ' ';
+      if (glued || (inWord && nameEnds(tail))) out += ' ';
+      else if (FILLER.test(m[0]) && !inWord) out += /\S/.test(lastChar) && /\S/.test(ahead[0] || '') ? m[0] : ' ';
     }
     return out + line.slice(pos);
   };
