@@ -1415,3 +1415,15 @@ test('a number that starts where a JWT ends is masked whole', () => {
     assert.strictEqual(r.counts[type], 1, line);
   }
 });
+
+test('a value an earlier rule takes is masked whole before the last pass reads it', () => {
+  const value = 'SECRET' + 'VALUE';
+  for (const [line, want] of [
+    [`Cookie: a%3Ab%40c; session=${value}`, 'Cookie: <secret>'],
+    ['deploy --password admin%3Ahunter2%40prod-db', 'deploy --password <secret>'],
+    ['curl -u admin:pa%3Ass%40word123 https://h.invalid/', 'curl -u admin:<secret> https://h.invalid/'],
+    ['4111 1111 1111 1111%3Apw%40h', '<card><basicAuth>%40h'],
+    ['555 123 4567%3Apw%40h', '<phone><basicAuth>%40h'],
+    ['A'.repeat(19) + '/aBcDeFgHiJ0123456789%3Apw%40h', '<awsKey><basicAuth>%40h']
+  ]) assert.deepStrictEqual(redactLines([line]).lines, [want], line);
+});
