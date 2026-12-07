@@ -1361,3 +1361,13 @@ test('a blank filler between a secret\'s name and its = or : is a space, and a r
     assert.strictEqual(r.counts.secret, secret, JSON.stringify(line));
   }
 });
+
+test('a tail past an earlier tag is masked to the value\'s end whatever its characters', () => {
+  const lpw = ('PASS' + 'WORD').toLowerCase();
+  for (const tail of ['привет мир', '!!! ###', '<second>']) {
+    const r = redactLines([`{ ${lpw}: ${GHP}-x ${tail} }`]);
+    assert.deepStrictEqual(r.lines, [`{ ${lpw}: <githubToken><secret>`], tail);
+    assert.strictEqual(r.counts.secret, 1, tail);
+    assert.strictEqual(r.counts.githubToken, 1, tail);
+  }
+});
