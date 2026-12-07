@@ -1191,7 +1191,7 @@ test('a value assigned at a line\'s start runs to the line\'s end: an INI or .en
     assert.strictEqual(r.counts.secret, 1, line);
   }
   // (mid-line, or written as a shell writes it, a value still runs to
-  // whitespace; settings and tallies stay)
+  // whitespace)
   assert.deepStrictEqual(redactLines([`run DB_${pw}=abc next`]).lines, [`run DB_${pw}=<secret> next`]);
   assert.deepStrictEqual(redactLines([`PG${pw}=abc psql -h db`]).lines, [`PG${pw}=<secret> psql -h db`]);
   for (const line of ['pass = 10', 'pass = 10 of 12', 'auth_mode = basic only', 'secret = true']) assert.deepStrictEqual(redactLines([line]).lines, [line], line);
