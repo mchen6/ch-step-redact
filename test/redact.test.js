@@ -1342,3 +1342,22 @@ test('a JWT is masked before a card, an address in numbers or a phone number cou
     assert.strictEqual(r.counts.phone + r.counts.card, 0, line);
   }
 });
+
+test('a blank filler between a secret\'s name and its = or : is a space, and a run kept as written keeps only its fillers', () => {
+  const f = 'ㅤ';
+  const pw = 'PASS' + 'WORD';
+  const lpw = pw.toLowerCase();
+  const val = 'hunter2' + 'xyz';
+  for (const [line, want, secret] of [
+    [`${lpw}${f}=${val}`, `${lpw} =<secret>`, 1],
+    [`--${lpw}${f}=${val}`, `--${lpw} =<secret>`, 1],
+    [`api_key${f}: ${val}`, 'api_key : <secret>', 1],
+    [`"${lpw}"${f}: "${val}"`, `"${lpw}" : "<secret>"`, 1],
+    [`DB_${pw}${f}=${val}`, `DB_${pw} =<secret>`, 1],
+    [`note:‮${f}​xyz end`, `note:${f}xyz end`, 0]
+  ]) {
+    const r = redactLines([line]);
+    assert.deepStrictEqual(r.lines, [want], JSON.stringify(line));
+    assert.strictEqual(r.counts.secret, secret, JSON.stringify(line));
+  }
+});

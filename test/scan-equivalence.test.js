@@ -137,13 +137,16 @@ test('the invisible-character pass answers as its plain form did', () => {
         if (word.length > 64) splits.long = true;
       }
       if (glued || (inWord && nameEnds(tail))) out += ' ';
-      else if (FILLER.test(m[0]) && !inWord) out += /\S/.test(lastChar) && /\S/.test(ahead[0] || '') ? m[0] : ' ';
+      else if (FILLER.test(m[0]) && !inWord) {
+        const beforeValue = /^[=:]/.test(ahead) && nameEnds(tail.replace(/["']$/, ''));
+        out += /\S/.test(lastChar) && /\S/.test(ahead[0] || '') && !beforeValue ? m[0].replace(/[^\u115f\u1160\u2800\u3164\uffa0]/gu, '') : ' ';
+      }
     }
     return out + line.slice(pos);
   };
   const rnd = random(5);
   const pieces = ['a', 'Z', '9', ' ', '-', '_', 'ghp_', 'eyJ', 'AKIA', 'password', 'pass', 'word', 'secret', '_key', 'mysecret', '--', '_abcdefghij'.repeat(7), 'Bearer ', '=', ':', 'abcdef0123456789',
-    C(0x200b), C(0x200b) + C(0x2060), C(0x3164), C(0xe0041), C(0xad), C(0xfeff), 'x'.repeat(30), C(0x200b).repeat(30), C(0xe0041).repeat(20)];
+    C(0x200b), C(0x200b) + C(0x2060), C(0x3164), C(0xe0041), C(0xad), C(0xfeff), 'x'.repeat(30), C(0x200b).repeat(30), C(0xe0041).repeat(20), '"', C(0x202e) + C(0x3164)];
   for (let t = 0; t < 30000; t++) {
     const s = build(rnd, pieces, 25);
     const got = [];
