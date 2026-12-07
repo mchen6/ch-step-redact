@@ -1270,6 +1270,17 @@ test('a value that runs to the line\'s end, or is quoted, is masked whole when i
     [`DB_${pw.toUpperCase()}=${GHP} psql`, `DB_${pw.toUpperCase()}=<githubToken> psql`]
   ]) assert.deepStrictEqual(redactLines([line]).lines, [want], line);
 });
+test('a value whose tail an earlier form masked is masked to its end, counted once', () => {
+  const pw = 'pass' + 'word';
+  for (const [line, want] of [
+    [`{ ${pw}: ${GHP}-x second third }`, `{ ${pw}: <githubToken><secret>`],
+    [`run ${pw}="${GHP}-x two" next`, `run ${pw}="<githubToken><secret>" next`]
+  ]) {
+    const r = redactLines([line]);
+    assert.deepStrictEqual(r.lines, [want], line);
+    assert.strictEqual(r.counts.secret, 1, line);
+  }
+});
 test('a bare key body\'s short unpadded tail is masked when its END follows, and the END goes with the block', () => {
   const b64 = (n, i) => Buffer.alloc(n, i).toString('base64');
   const first = 'MIIEvQ' + b64(48, 3).slice(6);
