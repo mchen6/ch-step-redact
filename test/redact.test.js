@@ -1398,3 +1398,20 @@ test('after a line that held an invisible character, a line the line as written 
     for (const h of hidden) assert.ok(!r.lines.some((l) => l.includes(h)), JSON.stringify(r.lines));
   }
 });
+
+test('a number that starts where a JWT ends is masked whole', () => {
+  const head = 'eyJhbGciOiJIUzI1NiJ9';
+  const mid = 'eyJzdWIiOiIxMjM0In0';
+  for (const [line, want, type] of [
+    [`tok123${head}.${mid}.abcdefghijklmnop-4111 1111 1111 1111`, 'tok123<jwt>-<card>', 'card'],
+    [`tok123${head}.${mid}.abcdefghijklmnop555 123 4567`, 'tok123<jwt><phone>', 'phone'],
+    [`v2${head}.${mid}.c2lnbmF0dXJl-192.168.10.25`, 'v2<jwt>-<ipv4>', 'ipv4'],
+    [`tok${head}.${mid}.abcdefgh-4111 1111 1111 1111`, 'tok<jwt>-<card>', 'card'],
+    [`tok${head}.${mid}.abcdefgh555 123 4567`, 'tok<jwt><phone>', 'phone']
+  ]) {
+    const r = redactLines([line]);
+    assert.deepStrictEqual(r.lines, [want], line);
+    assert.strictEqual(r.counts.jwt, 1, line);
+    assert.strictEqual(r.counts[type], 1, line);
+  }
+});
