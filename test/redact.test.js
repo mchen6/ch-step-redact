@@ -1383,3 +1383,18 @@ test('a word in angle brackets on a line that held an invisible character is sho
     assert.strictEqual(r.counts.secret, 0, JSON.stringify(line));
   }
 });
+
+test('after a line that held an invisible character, a line the line as written reads inside a key block shows nothing', () => {
+  const zw = '​';
+  const pk = 'PRIVATE ' + 'KEY';
+  const body = 'lQOYBGVtZXN0AQgAxyz0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJ';
+  const wide = 'Qk'.repeat(30);
+  for (const [lines, hidden] of [
+    [[`-----END ${pk}----- -----BEGIN ${pk}----- -----END PRIV${zw}ATE KEY-----`, body, 'more text'], [body, 'more text']],
+    [[`-----BEGIN ${pk}-----`, 'x', `-----END ${pk}----- -----END ${pk}----- -----BEGIN ${pk}----- -----END PRIV${zw}ATE KEY-----`, body, 'more text'], [body, 'more text']],
+    [['MII' + 'A'.repeat(30) + zw + 'A'.repeat(30), 'MII' + 'b9'.repeat(28) + 'b', wide, wide], [wide]]
+  ]) {
+    const r = redactLines(lines);
+    for (const h of hidden) assert.ok(!r.lines.some((l) => l.includes(h)), JSON.stringify(r.lines));
+  }
+});
