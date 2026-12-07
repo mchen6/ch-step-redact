@@ -393,8 +393,8 @@ test('every line given back is at most 500 characters, masked before it is cut',
 
 test('a cut never splits a surrogate pair', () => {
   const {cutTo} = require('../lib/rules');
-  assert.strictEqual(cutTo(`${'a'.repeat(498)}\u{1F600}b`, 500), `${'a'.repeat(498)}…`);
-  assert.strictEqual(cutTo(`${'a'.repeat(497)}\u{1F600}bb`, 500), `${'a'.repeat(497)}\u{1F600}…`);
+  assert.strictEqual(cutTo(`${'a'.repeat(498)}\u{1F600}b`, 500), `${'a'.repeat(498)}\u2026`);
+  assert.strictEqual(cutTo(`${'a'.repeat(497)}\u{1F600}bb`, 500), `${'a'.repeat(497)}\u{1F600}\u2026`);
 });
 
 // A line over 20000 is omitted whole (the reviewer, round 2): no cut, so no
@@ -767,7 +767,7 @@ test('A-redact-2 medium: a value with no ASCII letter or digit is still a secret
     "curl -H '" + kv('X-Auth-Token', ': ', "a\\'b\\'S3") + "'", '?sv=2022&' + kv('SIG', '=', 'S3' + lowBody(6)), '?sv=2022%26' + 'sig%3D' + 'S3' + lowBody(6), 'doo_' + 'v1_' + 'S3' + lowBody(64), 'dor_' + 'v1_' + 'S3' + lowBody(64)];
   for (const line of leak) {
     const out = redactLines([line]).lines[0];
-    assert.ok(!/S3|пароль|!@#\$|€/.test(out), `${line} -> ${out}`);
+    assert.ok(!/S3|\u043f\u0430\u0440\u043e\u043b\u044c|!@#\$|\u20ac/.test(out), `${line} -> ${out}`);
   }
 });
 test('A-redact-2 medium: what triage needs stays', () => {
@@ -1296,7 +1296,7 @@ test('a bare key body\'s short unpadded tail is masked when its END follows, and
 });
 
 test('a line that held an invisible character shows nothing the line as written masks, wherever the same text stands', () => {
-  const zw = '​';
+  const zw = '\u200b';
   const card = '4111' + '1111' + '1111' + '1111';
   const pw = 'PASS' + 'WORD';
   for (const [line, want, secret] of [
@@ -1314,7 +1314,7 @@ test('a line that held an invisible character shows nothing the line as written 
 });
 
 test('a line a key block changed is masked as written too, and an END an invisible character splits closes no block', () => {
-  const zw = '​';
+  const zw = '\u200b';
   const card = '4111' + '1111' + '1111' + '1111';
   for (const [lines, want, secret] of [
     [[`x${zw}${card} ${BEGIN}`], ['<secret>'], 1],
@@ -1344,7 +1344,7 @@ test('a JWT is masked before a card, an address in numbers or a phone number cou
 });
 
 test('a blank filler between a secret\'s name and its = or : is a space, and a run kept as written keeps only its fillers', () => {
-  const f = 'ㅤ';
+  const f = '\u3164';
   const pw = 'PASS' + 'WORD';
   const lpw = pw.toLowerCase();
   const val = 'hunter2' + 'xyz';
@@ -1354,7 +1354,7 @@ test('a blank filler between a secret\'s name and its = or : is a space, and a r
     [`api_key${f}: ${val}`, 'api_key : <secret>', 1],
     [`"${lpw}"${f}: "${val}"`, `"${lpw}" : "<secret>"`, 1],
     [`DB_${pw}${f}=${val}`, `DB_${pw} =<secret>`, 1],
-    [`note:‮${f}​xyz end`, `note:${f}xyz end`, 0]
+    [`note:\u202e${f}\u200bxyz end`, `note:${f}xyz end`, 0]
   ]) {
     const r = redactLines([line]);
     assert.deepStrictEqual(r.lines, [want], JSON.stringify(line));
@@ -1364,7 +1364,7 @@ test('a blank filler between a secret\'s name and its = or : is a space, and a r
 
 test('a tail past an earlier tag is masked to the value\'s end whatever its characters', () => {
   const lpw = ('PASS' + 'WORD').toLowerCase();
-  for (const tail of ['привет мир', '!!! ###', '<second>']) {
+  for (const tail of ['\u043f\u0440\u0438\u0432\u0435\u0442 \u043c\u0438\u0440', '!!! ###', '<second>']) {
     const r = redactLines([`{ ${lpw}: ${GHP}-x ${tail} }`]);
     assert.deepStrictEqual(r.lines, [`{ ${lpw}: <githubToken><secret>`], tail);
     assert.strictEqual(r.counts.secret, 1, tail);
@@ -1374,9 +1374,9 @@ test('a tail past an earlier tag is masked to the value\'s end whatever its char
 
 test('a word in angle brackets on a line that held an invisible character is shown as written', () => {
   for (const [line, want] of [
-    ['note​: status <none> ok', 'note: status <none> ok'],
-    ['plain <none> ok​ x', 'plain <none> ok x'],
-    ['a​b <br> c', 'ab <br> c']
+    ['note\u200b: status <none> ok', 'note: status <none> ok'],
+    ['plain <none> ok\u200b x', 'plain <none> ok x'],
+    ['a\u200bb <br> c', 'ab <br> c']
   ]) {
     const r = redactLines([line]);
     assert.deepStrictEqual(r.lines, [want], JSON.stringify(line));
