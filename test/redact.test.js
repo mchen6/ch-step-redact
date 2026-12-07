@@ -1331,3 +1331,14 @@ test('a line a key block changed is masked as written too, and an END an invisib
     assert.strictEqual(r.counts.privateKey, 1, JSON.stringify(lines));
   }
 });
+
+test('a JWT is masked before a card, an address in numbers or a phone number could take a piece of it', () => {
+  const head = 'eyJhbGciOiJIUzI1NiJ9';
+  const card = '4111' + '1111' + '1111' + '1111';
+  for (const line of [`tok123${head}.eyJzdWIiOiIxMjM0NTY3ODk123-456-7890.abcdefghijklmnop`, `tok123${head}.eyJ${card}abc.abcdefghijklmnop`]) {
+    const r = redactLines([line]);
+    assert.deepStrictEqual(r.lines, ['tok123<jwt>'], line);
+    assert.strictEqual(r.counts.jwt, 1, line);
+    assert.strictEqual(r.counts.phone + r.counts.card, 0, line);
+  }
+});
