@@ -1371,3 +1371,15 @@ test('a tail past an earlier tag is masked to the value\'s end whatever its char
     assert.strictEqual(r.counts.githubToken, 1, tail);
   }
 });
+
+test('a word in angle brackets on a line that held an invisible character is shown as written', () => {
+  for (const [line, want] of [
+    ['note​: status <none> ok', 'note: status <none> ok'],
+    ['plain <none> ok​ x', 'plain <none> ok x'],
+    ['a​b <br> c', 'ab <br> c']
+  ]) {
+    const r = redactLines([line]);
+    assert.deepStrictEqual(r.lines, [want], JSON.stringify(line));
+    assert.strictEqual(r.counts.secret, 0, JSON.stringify(line));
+  }
+});
