@@ -1451,6 +1451,22 @@ test('a JWT whose head a token rule takes with the word before it is masked whol
   }
 });
 
+test('a JWT whose head a token rule takes is masked whole', () => {
+  const rest = '.eyJzdWIiOiIxMjM0In0.c2lnbmF0dXJlMTIz';
+  for (const [line, want, type] of [
+    [`${GHP}eyJhbGciOiJIUzI1NiJ9${rest}.`, '<githubToken><jwt>.', 'githubToken'],
+    [`${GHP}eyJhbGciOiJIUzI1NiJ9${rest}.json`, '<githubToken><jwt>.json', 'githubToken'],
+    [`${GHP}eyJhbGciOiJSUzI1NiIsImtpZCI6Ik_xYz${rest}`, '<githubToken><jwt>', 'githubToken'],
+    [`${GHP}eyJhbGciOiJSUzI1NiIsImtpZCI6Ik-xYz${rest}.`, '<githubToken><jwt>.', 'githubToken'],
+    [`Basic abc123eyJhbGciOiJIUzI1NiJ9${rest}.`, '<token><jwt>.', 'bearerToken']
+  ]) {
+    const r = redactLines([line]);
+    assert.deepStrictEqual(r.lines, [want], line);
+    assert.strictEqual(r.counts.jwt, 1, line);
+    assert.strictEqual(r.counts[type], 1, line);
+  }
+});
+
 test('URL-encoded userinfo whose password an earlier rule masked in part is masked whole', () => {
   for (const [line, type] of [
     ['u=https%3A%2F%2Fuser%3Apw-4111111111111111%40db.invalid', 'card'],
