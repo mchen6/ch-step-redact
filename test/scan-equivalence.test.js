@@ -218,8 +218,8 @@ test("a quoted name's value end matches the one it replaced", () => {
   const chars = ['a', '1', ' ', '\t', ')', ']', '}', ',', ';', '"', '\u00a0', '\u3000', '\ufeff', '\u2028', '\r'];
   let seed = 11;
   const next = (k) => {
-    seed = (seed * 1103515245 + 12345) & 0x7fffffff;
-    return seed % k;
+    seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff;
+    return (seed >>> 16) % k;
   };
   for (let t = 0; t < 5000; t++) {
     let line = '';
