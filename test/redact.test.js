@@ -1419,6 +1419,20 @@ test('a number that starts where a JWT ends is masked whole', () => {
   }
 });
 
+test('digits a JWT ends in that no number takes are masked with it', () => {
+  const head = 'eyJhbGciOiJIUzI1NiJ9';
+  const mid = 'eyJzdWIiOiIxMjM0In0';
+  for (const [line, want] of [
+    [`x_${head}.${mid}.abcdefghij1234 5 files`, 'x_<jwt> 5 files'],
+    [`x_${head}.${mid}.abcdefghij-12\t3 files`, 'x_<jwt>\t3 files'],
+    [`x_${head}.${mid}.abcdefghij12.3 files`, 'x_<jwt>.3 files']
+  ]) {
+    const r = redactLines([line]);
+    assert.deepStrictEqual(r.lines, [want], line);
+    assert.strictEqual(r.counts.jwt, 1, line);
+  }
+});
+
 test('a value an earlier rule takes is masked whole before the last pass reads it', () => {
   const value = 'SECRET' + 'VALUE';
   for (const [line, want] of [
