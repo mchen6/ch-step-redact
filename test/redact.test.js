@@ -1385,17 +1385,19 @@ test('a word in angle brackets on a line that held an invisible character is sho
 });
 
 test('after a line that held an invisible character, a line the line as written reads inside a key block shows nothing', () => {
-  const zw = '​';
+  const zw = '\u200b';
   const pk = 'PRIVATE ' + 'KEY';
   const body = 'lQOYBGVtZXN0AQgAxyz0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJ';
   const wide = 'Qk'.repeat(30);
-  for (const [lines, hidden] of [
-    [[`-----END ${pk}----- -----BEGIN ${pk}----- -----END PRIV${zw}ATE KEY-----`, body, 'more text'], [body, 'more text']],
-    [[`-----BEGIN ${pk}-----`, 'x', `-----END ${pk}----- -----END ${pk}----- -----BEGIN ${pk}----- -----END PRIV${zw}ATE KEY-----`, body, 'more text'], [body, 'more text']],
-    [['MII' + 'A'.repeat(30) + zw + 'A'.repeat(30), 'MII' + 'b9'.repeat(28) + 'b', wide, wide], [wide]]
+  for (const [lines, want, keys] of [
+    [[`-----END ${pk}----- -----BEGIN ${pk}----- -----END PRIV${zw}ATE KEY-----`, body, 'more text'], [`-----END ${pk}----- <privateKey>`, '<secret>', '<secret>'], 1],
+    [[`-----BEGIN ${pk}-----`, 'x', `-----END ${pk}----- -----END ${pk}----- -----BEGIN ${pk}----- -----END PRIV${zw}ATE KEY-----`, body, 'more text'], [`<privateKey> -----END ${pk}----- <privateKey>`, '<secret>', '<secret>'], 2],
+    [['MII' + 'A'.repeat(30) + zw + 'A'.repeat(30), 'MII' + 'b9'.repeat(28) + 'b', wide, wide], ['<privateKey>', '<secret>', '<secret>'], 1]
   ]) {
     const r = redactLines(lines);
-    for (const h of hidden) assert.ok(!r.lines.some((l) => l.includes(h)), JSON.stringify(r.lines));
+    assert.deepStrictEqual(r.lines, want, JSON.stringify(lines));
+    assert.strictEqual(r.counts.secret, 2, JSON.stringify(lines));
+    assert.strictEqual(r.counts.privateKey, keys, JSON.stringify(lines));
   }
 });
 
@@ -1495,9 +1497,11 @@ test('closing punctuation after a value an earlier form masked, or after a value
 });
 
 test('a line that held invisible characters shows nothing past where the line as written is cut', () => {
-  const zw = '​';
+  const zw = '\u200b';
   const r1 = redactLines([zw.repeat(480) + 'x'.repeat(600)]);
-  assert.ok(!r1.lines[0].includes('x'.repeat(20)), r1.lines[0].slice(0, 60));
+  assert.deepStrictEqual(r1.lines, ['<secret>']);
+  assert.strictEqual(r1.counts.secret, 1);
   const r2 = redactLines([zw.repeat(480) + 'word '.repeat(120)]);
-  assert.ok((r2.lines[0].match(/word/g) || []).length <= 4, r2.lines[0].slice(0, 60));
+  assert.deepStrictEqual(r2.lines, ['word word word word  <secret>']);
+  assert.strictEqual(r2.counts.secret, 1);
 });

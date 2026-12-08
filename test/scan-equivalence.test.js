@@ -190,3 +190,13 @@ test('the header pattern matches the one it replaced', () => {
     assert.strictEqual(s.replace(NEW, '[$1|$2|$3|$4]'), s.replace(OLD, '[$1|$2|$3|$4]'), JSON.stringify(s));
   }
 });
+
+// (placed: where each piece of a reading can stand on the bare line, from as
+// early to as late as it can. A middle piece that stands in two places is
+// sure of neither and may be in either, and the span between them is not
+// counted as placed)
+test('a piece that can stand in two places is placed as both, sure of neither', () => {
+  const r = scans.placed('ab x ab x ab', ['ab', ' x ', 'ab']);
+  assert.deepStrictEqual([...r.sure], [1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0]);
+  assert.deepStrictEqual([...r.may], [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0]);
+});
