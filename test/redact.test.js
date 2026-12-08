@@ -1412,7 +1412,10 @@ test('a number that starts where a JWT ends is masked whole', () => {
     [`tok${head}.${mid}.abcdefgh555 123 4567`, 'tok<jwt><phone>', 'phone'],
     [`tok123${head}.${mid}.abcdefghijklmnop-${['4111', '1111', '1111', '1111'].join('\t')}`, 'tok123<jwt>-<card>', 'card'],
     [`tok123${head}.${mid}.abcdefghijklmnop-4111  1111  1111  1111`, 'tok123<jwt>-<card>', 'card'],
-    [`tok123${head}.${mid}.abcdefghijklmnop-4111 - 1111 - 1111 - 1111`, 'tok123<jwt>-<card>', 'card']
+    [`tok123${head}.${mid}.abcdefghijklmnop-4111 - 1111 - 1111 - 1111`, 'tok123<jwt>-<card>', 'card'],
+    [`tok123${head}.${mid}.abc-de-4111 1111 1111 1111`, 'tok123<jwt>-<card>', 'card'],
+    [`tok123${head}.${mid}.abc-de-555 123 4567`, 'tok123<jwt>-<phone>', 'phone'],
+    [`v2${head}.${mid}.c2ln-bmF0dXJl-192.168.10.25`, 'v2<jwt>-<ipv4>', 'ipv4']
   ]) {
     const r = redactLines([line]);
     assert.deepStrictEqual(r.lines, [want], line);
@@ -1464,6 +1467,27 @@ test('a JWT whose head a token rule takes is masked whole', () => {
     assert.deepStrictEqual(r.lines, [want], line);
     assert.strictEqual(r.counts.jwt, 1, line);
     assert.strictEqual(r.counts[type], 1, line);
+  }
+});
+
+test('a JWT and a number after it are masked whole', () => {
+  const jwt = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.c2lnbmF0dXJlQUJD';
+  const card = (sep) => ['4111', '1111', '1111', '1111'].join(sep);
+  for (const [line, want, type] of [
+    [`x_${jwt}9999\t${card('\t')}`, 'x_<jwt>\t<card>', 'card'],
+    [`x_${jwt}9999  ${card('  ')}`, 'x_<jwt>  <card>', 'card'],
+    [`x_${jwt}9999 - ${card(' - ')}`, 'x_<jwt> - <card>', 'card'],
+    [`x_${jwt}9999.${card('.')}`, 'x_<jwt>.<card>', 'card'],
+    [`x_${jwt}9999 ${card(' ')}`, 'x_<jwt><card>', 'card'],
+    [`x_${jwt}9.10.20.30.47`, 'x_<jwt><ipv4>', 'ipv4'],
+    [`${GHP}${jwt}9999.${card('.')}`, '<githubToken><jwt>.<card>', 'card'],
+    [`${GHP}${jwt}9.10.20.30.47`, '<githubToken><jwt><ipv4>', 'ipv4'],
+    [`x_${jwt}4086-4882-2020-8801-99\t5 files`, 'x_<jwt>\t5 files', null]
+  ]) {
+    const r = redactLines([line]);
+    assert.deepStrictEqual(r.lines, [want], line);
+    assert.strictEqual(r.counts.jwt, 1, line);
+    if (type !== null) assert.strictEqual(r.counts[type], 1, line);
   }
 });
 
