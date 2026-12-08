@@ -174,3 +174,19 @@ test('the placing search answers as indexOf and, on the reversed line, as lastIn
     assert.strictEqual(r < 0 ? -1 : text.length - r - piece.length, text.lastIndexOf(piece, before - piece.length), JSON.stringify([text, piece, before]));
   }
 });
+
+// (the header pattern: no \s* after an alternative that ends in \s+; the
+// pattern it replaced is the same one with its first group as it was)
+test('the header pattern matches the one it replaced', () => {
+  const NEW_HEAD = '((?:^|\\s)[<>]\\s+|(?:^|\\\\?["\'])\\s*|(?:^|\\s)(?:-H|--header)\\s+(?:["\']\\s*)?|[\\s{,])';
+  const OLD_HEAD = '((?:(?:^|\\s)[<>]\\s+|^|\\\\?["\']|(?:^|\\s)(?:-H|--header)\\s+["\']?)\\s*|[\\s{,])';
+  assert.ok(scans.HEADER.source.startsWith(NEW_HEAD), scans.HEADER.source.slice(0, 120));
+  const OLD = new RegExp(OLD_HEAD + scans.HEADER.source.slice(NEW_HEAD.length), 'gi');
+  const NEW = new RegExp(scans.HEADER.source, 'gi');
+  const rnd = random(13);
+  const pieces = [' ', '  ', '\t', '>', '<', '-H', '--header', '"', "'", '\\', ':', ' : ', 'X-Api-Key', 'Authorization', 'cookie', 'x', '{', ',', '-'];
+  for (let t = 0; t < 30000; t++) {
+    const s = build(rnd, pieces, 12);
+    assert.strictEqual(s.replace(NEW, '[$1|$2|$3|$4]'), s.replace(OLD, '[$1|$2|$3|$4]'), JSON.stringify(s));
+  }
+});
