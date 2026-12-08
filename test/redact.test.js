@@ -1449,6 +1449,29 @@ test('a JWT whose head a token rule takes with the word before it is masked whol
   }
 });
 
+test('URL-encoded userinfo whose password an earlier rule masked in part is masked whole', () => {
+  for (const [line, type] of [
+    ['u=https%3A%2F%2Fuser%3Apw-4111111111111111%40db.invalid', 'card'],
+    [`u=https%3A%2F%2Fuser%3Ax-${GHP}%40db.invalid`, 'githubToken']
+  ]) {
+    const r = redactLines([line]);
+    assert.deepStrictEqual(r.lines, ['u=https%3A%2F%2F<basicAuth>%40db.invalid'], line);
+    assert.strictEqual(r.counts.basicAuthUrl, 1, line);
+    assert.strictEqual(r.counts[type], 1, line);
+  }
+  // (a tag standing right before an encoded user, or as all of it, does not
+  // keep the userinfo from being found)
+  for (const [line, want] of [
+    ['u=4111111111111111%3Apassword1%40db.invalid', 'u=<card><basicAuth>%40db.invalid'],
+    ['u=4111111111111111user%3Apassword1%40db.invalid', 'u=<basicAuth>%40db.invalid'],
+    ['u=user4111111111111111%3Apassword1%40db.invalid', 'u=<basicAuth>%40db.invalid']
+  ]) {
+    const r = redactLines([line]);
+    assert.deepStrictEqual(r.lines, [want], line);
+    assert.strictEqual(r.counts.basicAuthUrl, 1, line);
+  }
+});
+
 test('a value an earlier rule takes is masked whole before the last pass reads it', () => {
   const value = 'SECRET' + 'VALUE';
   for (const [line, want] of [
