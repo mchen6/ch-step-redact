@@ -1407,7 +1407,10 @@ test('a number that starts where a JWT ends is masked whole', () => {
     [`tok123${head}.${mid}.abcdefghijklmnop555 123 4567`, 'tok123<jwt><phone>', 'phone'],
     [`v2${head}.${mid}.c2lnbmF0dXJl-192.168.10.25`, 'v2<jwt>-<ipv4>', 'ipv4'],
     [`tok${head}.${mid}.abcdefgh-4111 1111 1111 1111`, 'tok<jwt>-<card>', 'card'],
-    [`tok${head}.${mid}.abcdefgh555 123 4567`, 'tok<jwt><phone>', 'phone']
+    [`tok${head}.${mid}.abcdefgh555 123 4567`, 'tok<jwt><phone>', 'phone'],
+    [`tok123${head}.${mid}.abcdefghijklmnop-${['4111', '1111', '1111', '1111'].join('\t')}`, 'tok123<jwt>-<card>', 'card'],
+    [`tok123${head}.${mid}.abcdefghijklmnop-4111  1111  1111  1111`, 'tok123<jwt>-<card>', 'card'],
+    [`tok123${head}.${mid}.abcdefghijklmnop-4111 - 1111 - 1111 - 1111`, 'tok123<jwt>-<card>', 'card']
   ]) {
     const r = redactLines([line]);
     assert.deepStrictEqual(r.lines, [want], line);
