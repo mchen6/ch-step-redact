@@ -1079,7 +1079,7 @@ test('a JWT that Bearer, a URL\'s userinfo or an address takes is masked whole',
     assert.strictEqual(r.counts.jwt, 0, line);
   }
 });
-test('a raw @ in a URL password is masked to the authority\'s last @ (a pin: masked before 1.1 too)', () => {
+test('a raw @ in a URL password is masked to the authority\'s last @', () => {
   const pw = 'Zq9' + 'Wx7ab';
   for (const [line, want] of [
     [`https://${userinfo('user', pw + '@x')}@db.example.invalid/x`, 'https://<basicAuth>@db.example.invalid/x'],
@@ -1217,7 +1217,7 @@ test('a line that held an invisible character is masked from the first word its 
     assert.strictEqual(r.counts.secret, 1, JSON.stringify(line));
   }
 });
-test('a blank filler between two characters that are not spaces is kept as written; beside a space it is a space; inside a word it is taken out', () => {
+test('a blank filler between two characters that are not spaces is kept as written; beside a space it is a space', () => {
   const f = '\u3164';
   const val = 'Vq7' + 'Lm2xr';
   const pw = 'PASS' + 'WORD';
@@ -1313,7 +1313,7 @@ test('a line that held an invisible character shows nothing the line as written 
   }
 });
 
-test('a line a key block changed is masked as written too, and an END an invisible character splits closes no block', () => {
+test('a line a key block changed is masked as written too, and an END an invisible character splits is not counted', () => {
   const zw = '\u200b';
   const card = '4111' + '1111' + '1111' + '1111';
   for (const [lines, want, secret] of [
@@ -1362,7 +1362,7 @@ test('a blank filler between a secret\'s name and its = or : is a space, and a r
   }
 });
 
-test('a tail past an earlier tag is masked to the value\'s end whatever its characters', () => {
+test('where an earlier form masked past a value\'s tag, the value is masked to its end whatever is left', () => {
   const lpw = ('PASS' + 'WORD').toLowerCase();
   for (const tail of ['\u043f\u0440\u0438\u0432\u0435\u0442 \u043c\u0438\u0440', '!!! ###', '<second>']) {
     const r = redactLines([`{ ${lpw}: ${GHP}-x ${tail} }`]);
