@@ -1433,6 +1433,22 @@ test('digits a JWT ends in that no number takes are masked with it', () => {
   }
 });
 
+test('a JWT whose head a token rule takes with the word before it is masked whole', () => {
+  const head = 'eyJhbGciOiJIUzI1NiJ9';
+  const rest = '.eyJzdWIiOiIxMjM0In0.c2lnbmF0dXJlMTIz';
+  for (const [line, want, type] of [
+    [`${GHP}${head}${rest}`, '<githubToken><jwt>', 'githubToken'],
+    [`Basic abc123${head}${rest}`, '<token><jwt>', 'bearerToken'],
+    [`key ${'xox' + 'b-'}${'a1B2'.repeat(3)}${head}${rest} end`, 'key <apiKey><jwt> end', 'apiKey'],
+    [`k ${'MII' + 'A'.repeat(40)}${head}${rest}`, 'k <privateKey><jwt>', 'privateKey']
+  ]) {
+    const r = redactLines([line]);
+    assert.deepStrictEqual(r.lines, [want], line);
+    assert.strictEqual(r.counts.jwt, 1, line);
+    assert.strictEqual(r.counts[type], 1, line);
+  }
+});
+
 test('a value an earlier rule takes is masked whole before the last pass reads it', () => {
   const value = 'SECRET' + 'VALUE';
   for (const [line, want] of [
