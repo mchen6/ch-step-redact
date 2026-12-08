@@ -213,3 +213,21 @@ test('the trailing runs read from the end match the patterns they replaced', () 
     assert.strictEqual(scans.trailingRun(s, /[)\]},;]/), (/[)\]},;]+$/.exec(s) || [''])[0], JSON.stringify(s));
   }
 });
+
+test("a quoted name's value end matches the one it replaced", () => {
+  const chars = ['a', '1', ' ', '\t', ')', ']', '}', ',', ';', '"', '\u00a0', '\u3000', '\ufeff', '\u2028', '\r'];
+  let seed = 11;
+  const next = (k) => {
+    seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+    return seed % k;
+  };
+  for (let t = 0; t < 5000; t++) {
+    let line = '';
+    for (let i = next(30); i > 0; i--) line += chars[next(chars.length)];
+    const end = scans.valueEnds(line);
+    for (let from = 0; from <= line.length; from++) {
+      const old = line.trimEnd().length - scans.trailingRun(line.slice(from).trimEnd(), /[)\]},;]/).length;
+      assert.strictEqual(end(from), old, JSON.stringify([line, from]));
+    }
+  }
+});
