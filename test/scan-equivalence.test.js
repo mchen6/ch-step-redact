@@ -200,3 +200,16 @@ test('a piece that can stand in two places is placed as both, sure of neither', 
   assert.deepStrictEqual([...r.sure], [1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0]);
   assert.deepStrictEqual([...r.may], [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0]);
 });
+
+// (the trailing spaces and the trailing closing punctuation of a value, read
+// back from its end, against the end-anchored patterns they replaced)
+test('the trailing runs read from the end match the patterns they replaced', () => {
+  const rnd = random(17);
+  const pieces = [' ', '  ', '\t', '\n', ' ', ' ', '﻿', ')', '"', "'", ']', '}', ',', ';', 'x', '9', '<secret>'];
+  for (let t = 0; t < 30000; t++) {
+    const s = build(rnd, pieces, 10);
+    assert.strictEqual(scans.trailingSpace(s), /\s*$/.exec(s)[0], JSON.stringify(s));
+    assert.strictEqual(scans.trailingRun(s, /["')\]},;]/), (/["')\]},;]+$/.exec(s) || [''])[0], JSON.stringify(s));
+    assert.strictEqual(scans.trailingRun(s, /[)\]},;]/), (/[)\]},;]+$/.exec(s) || [''])[0], JSON.stringify(s));
+  }
+});
