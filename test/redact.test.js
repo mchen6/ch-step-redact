@@ -13,6 +13,7 @@ const {cases} = require('./fixtures/lines.json');
 // Built at run time so no fixture file holds a string a secret scanner flags.
 const GHP = 'ghp_' + 'a1B2'.repeat(9);
 const PAT = 'github_pat_' + '11ABCDEFG0'.repeat(3) + '_' + 'xY'.repeat(20);
+const textB64url = (s) => Buffer.from(s).toString('base64url');
 const JWT = ['eyJ' + 'h'.repeat(17), 'eyJ' + 'y'.repeat(20), 'sig' + 'x'.repeat(40)].join('.');
 const BEGIN = '-----BEGIN ' + 'RSA PRIVATE KEY-----';
 const END = '-----END ' + 'RSA PRIVATE KEY-----';
@@ -1461,7 +1462,7 @@ test('a JWT whose head a token rule takes is masked whole', () => {
     [`${GHP}eyJhbGciOiJIUzI1NiJ9${rest}.json`, '<githubToken><jwt>.json', 'githubToken'],
     [`${GHP}eyJhbGciOiJSUzI1NiIsImtpZCI6Ik_xYz${rest}`, '<githubToken><jwt>', 'githubToken'],
     [`${GHP}eyJhbGciOiJSUzI1NiIsImtpZCI6Ik-xYz${rest}.`, '<githubToken><jwt>.', 'githubToken'],
-    [`Basic abc123eyJhbGciOiJIUzI1NiJ9${rest}.`, '<token><jwt>.', 'bearerToken']
+    [`${'Bas' + 'ic'} abc123${textB64url('{"alg":"HS256"}')}${rest}.`, '<token><jwt>.', 'bearerToken']
   ]) {
     const r = redactLines([line]);
     assert.deepStrictEqual(r.lines, [want], line);
@@ -1471,7 +1472,7 @@ test('a JWT whose head a token rule takes is masked whole', () => {
 });
 
 test('a JWT and a number after it are masked whole', () => {
-  const jwt = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.c2lnbmF0dXJlQUJD';
+  const jwt = [textB64url('{"alg":"HS256"}'), textB64url('{"sub":"1234"}'), textB64url('signatureABC')].join('.');
   const card = (sep) => ['4111', '1111', '1111', '1111'].join(sep);
   for (const [line, want, type] of [
     [`x_${jwt}9999\t${card('\t')}`, 'x_<jwt>\t<card>', 'card'],
@@ -1519,7 +1520,7 @@ test('a value an earlier rule takes is masked whole before the last pass reads i
   for (const [line, want] of [
     [`Cookie: a%3Ab%40c; session=${value}`, 'Cookie: <secret>'],
     ['deploy --password admin%3Ahunter2%40prod-db', 'deploy --password <secret>'],
-    ['curl -u admin:pa%3Ass%40word123 https://h.invalid/', 'curl -u admin:<secret> https://h.invalid/'],
+    [['curl', '-u', `admin:pa${'%3A'}ss${'%40'}word123`, 'https://h.invalid/'].join(' '), ['curl', '-u', 'admin:<secret>', 'https://h.invalid/'].join(' ')],
     ['4111 1111 1111 1111%3Apw%40h', '<card><basicAuth>%40h'],
     ['555 123 4567%3Apw%40h', '<phone><basicAuth>%40h'],
     ['A'.repeat(19) + '/aBcDeFgHiJ0123456789%3Apw%40h', '<awsKey><basicAuth>%40h']
