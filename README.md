@@ -2,7 +2,7 @@
 
 countinghouse step module: masks the secrets and personal data its rules recognise in text lines, before they reach a result; a reduction by patterns, not a guarantee.
 
-Its card rule leaves an unbroken 13-digit number starting with 1 as it is, read as a time in milliseconds, so another number of that shape (some national ID numbers, say) isn't masked. A card is also masked with its groups joined by a dot, a tab or a doubled separator, unless another number is joined to it by that same separator; joined by dots, it has three groups or more, or a UnionPay card's two groups of 6 and 13 digits. A short row of numbers joined that way whose digits pass the same check (about one in ten that add up to 13-19 digits) is masked as a card too. A row or table of numbers can be masked as a card when a stretch of its digits passes the card check.
+Its card rule leaves an unbroken 13-digit number starting with 1 as it is, read as a time in milliseconds, so another number of that shape (some national ID numbers, say) isn't masked. A row or table of numbers can be masked as a card when a stretch of its digits passes the card check.
 
 A secret's name at a line's start (a YAML key or list item, `name: value`, or an INI line with a space before or after its `=`) has its value masked from the value's start to the line's end, or, if quoted, to its closing quote. More is masked on lines with invisible characters.
 
