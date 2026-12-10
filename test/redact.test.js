@@ -13,6 +13,7 @@ const {cases} = require('./fixtures/lines.json');
 // Built at run time so no fixture file holds a string a secret scanner flags.
 const GHP = 'ghp_' + 'a1B2'.repeat(9);
 const PAT = 'github_pat_' + '11ABCDEFG0'.repeat(3) + '_' + 'xY'.repeat(20);
+const textB64url = (s) => Buffer.from(s).toString('base64url');
 const JWT = ['eyJ' + 'h'.repeat(17), 'eyJ' + 'y'.repeat(20), 'sig' + 'x'.repeat(40)].join('.');
 const BEGIN = '-----BEGIN ' + 'RSA PRIVATE KEY-----';
 const END = '-----END ' + 'RSA PRIVATE KEY-----';
@@ -393,8 +394,8 @@ test('every line given back is at most 500 characters, masked before it is cut',
 
 test('a cut never splits a surrogate pair', () => {
   const {cutTo} = require('../lib/rules');
-  assert.strictEqual(cutTo(`${'a'.repeat(498)}\u{1F600}b`, 500), `${'a'.repeat(498)}…`);
-  assert.strictEqual(cutTo(`${'a'.repeat(497)}\u{1F600}bb`, 500), `${'a'.repeat(497)}\u{1F600}…`);
+  assert.strictEqual(cutTo(`${'a'.repeat(498)}\u{1F600}b`, 500), `${'a'.repeat(498)}\u2026`);
+  assert.strictEqual(cutTo(`${'a'.repeat(497)}\u{1F600}bb`, 500), `${'a'.repeat(497)}\u{1F600}\u2026`);
 });
 
 // A line over 20000 is omitted whole (the reviewer, round 2): no cut, so no
@@ -443,8 +444,9 @@ test('a private key block whose BEGIN line is over IN_MAX characters: its body n
 test('an assigned secret is masked to the end of its value: no tail after , ; " \' and no untagged value starting with <', () => {
   const name = 'DB_PASS' + 'WORD';
   for (const sep of [';', ',', '"', "'"]) {
-    const r = redactLines([`${name}=abc${sep}s3cr3tTAIL next`]);
-    assert.deepStrictEqual(r.lines, [`${name}=<secret> next`], sep);
+    // (mid-line: at a line's start a value runs to the line's end)
+    const r = redactLines([`run ${name}=abc${sep}s3cr3tTAIL next`]);
+    assert.deepStrictEqual(r.lines, [`run ${name}=<secret> next`], sep);
     assert.strictEqual(r.counts.secret, 1);
   }
   const lt = redactLines([`${name}=<s3cr3tVALUE`]);
@@ -766,7 +768,7 @@ test('A-redact-2 medium: a value with no ASCII letter or digit is still a secret
     "curl -H '" + kv('X-Auth-Token', ': ', "a\\'b\\'S3") + "'", '?sv=2022&' + kv('SIG', '=', 'S3' + lowBody(6)), '?sv=2022%26' + 'sig%3D' + 'S3' + lowBody(6), 'doo_' + 'v1_' + 'S3' + lowBody(64), 'dor_' + 'v1_' + 'S3' + lowBody(64)];
   for (const line of leak) {
     const out = redactLines([line]).lines[0];
-    assert.ok(!/S3|пароль|!@#\$|€/.test(out), `${line} -> ${out}`);
+    assert.ok(!/S3|\u043f\u0430\u0440\u043e\u043b\u044c|!@#\$|\u20ac/.test(out), `${line} -> ${out}`);
   }
 });
 test('A-redact-2 medium: what triage needs stays', () => {
@@ -1057,4 +1059,490 @@ test('a decimal joined by one dot is never a card, whatever its digits; a dotted
   // (its fraction alone under 13 digits: only the joined decimal could read as a card)
   for (const line of [`${d.slice(0, 7)}.${d.slice(7)}`, `{"ms":${d.slice(0, 4)}.${d.slice(4)}}`]) assert.strictEqual(redactLines([line]).lines[0], line);
   assert.strictEqual(redactLines([`${d.slice(0, 4)}.${d.slice(4, 10)}.${d.slice(10)}`]).lines[0], '<card>');
+});
+
+// 1.1: the redaction notes' items. Values built at run time.
+test('a JWT right after a word character is masked; the word before it stays', () => {
+  for (const [line, want] of [[`token${JWT}`, 'token<jwt>'], [`x_${JWT} next`, 'x_<jwt> next'], [`id=abc${JWT}`, 'id=abc<jwt>']]) {
+    const r = redactLines([line]);
+    assert.deepStrictEqual(r.lines, [want], line);
+    assert.strictEqual(r.counts.jwt, 1, line);
+  }
+});
+test('a JWT that Bearer, a URL\'s userinfo or an address takes is masked whole', () => {
+  for (const [line, want] of [
+    [`Bearer abc123${JWT}`, '<token>'],
+    [`https://abc123${JWT}@h.invalid/`, 'https://<basicAuth>@h.invalid/'],
+    [`mail abc123${JWT}@h.invalid`, 'mail <email>']
+  ]) {
+    const r = redactLines([line]);
+    assert.deepStrictEqual(r.lines, [want], line);
+    assert.strictEqual(r.counts.jwt, 0, line);
+  }
+});
+test('a raw @ in a URL password is masked to the authority\'s last @', () => {
+  const pw = 'Zq9' + 'Wx7ab';
+  for (const [line, want] of [
+    [`https://${userinfo('user', pw + '@x')}@db.example.invalid/x`, 'https://<basicAuth>@db.example.invalid/x'],
+    [`https://${userinfo('user', 'p@' + pw)}@db.example.invalid`, 'https://<basicAuth>@db.example.invalid'],
+    [`postgres://${userinfo('u', 'a@b')}@host.invalid:5432/db`, 'postgres://<basicAuth>@host.invalid:5432/db'],
+    [`git clone https://${userinfo('u', pw + '@')}@host.invalid/r`, 'git clone https://<basicAuth>@host.invalid/r']
+  ]) assert.deepStrictEqual(redactLines([line]).lines, [want], line);
+});
+test('URL-encoded userinfo outside a URL is masked, its host kept', () => {
+  const pw = 'Zq9' + 'Wx7ab';
+  const c = '%3A';
+  for (const [line, want] of [
+    [`user${c}${pw}%40db.example.invalid`, '<basicAuth>%40db.example.invalid'],
+    [`url=https${c}%2F%2Fuser${c}${pw}%40db.example.invalid%2Fx`, `url=https${c}%2F%2F<basicAuth>%40db.example.invalid%2Fx`],
+    [`next=https%3a%2f%2fsvc%40corp.invalid%3a${pw}%2540x%40db.invalid&y=1`, 'next=https%3a%2f%2f<basicAuth>%40db.invalid&y=1'],
+    // (an IPv6 host, its bracket encoded)
+    [`postgresql${c}%2F%2Fuser${c}${pw}%40%5B::1%5D`, `postgresql${c}%2F%2F<basicAuth>%40%5B::1%5D`],
+    [`u=user${c}${pw}%40%5bfd00::1%5d`, 'u=<basicAuth>%40%5bfd00::1%5d']
+  ]) {
+    const r = redactLines([line]);
+    assert.deepStrictEqual(r.lines, [want], line);
+    assert.strictEqual(r.counts.basicAuthUrl, 1, line);
+  }
+  // (an encoded time, an encoded address and an encoded URL with no password stay)
+  for (const line of ['at=12%3A30%3A00', 'to=a%40b.invalid', 'u=https%3A%2F%2Fhost.invalid%2Fa']) {
+    assert.deepStrictEqual(redactLines([line]).lines, [line], line);
+  }
+});
+test('a zero-width character inside a token or a secret is removed and the token masked; one after a name or before a token\'s head is a space', () => {
+  const zw = '\u200b';
+  const half = 'a1B2'.repeat(4);
+  for (const [line, want] of [
+    [`${GHP.slice(0, 20)}${zw}${GHP.slice(20)}`, '<githubToken>'],
+    [`Bearer ${half}${zw}${half}`, '<token>'],
+    [`${JWT.slice(0, 10)}${zw}${JWT.slice(10)}`, '<jwt>'],
+    [`${AWS.slice(0, 8)}\ufeff${AWS.slice(8)} next`, '<awsKey> next'],
+    [`x${zw}${GHP}`, 'x <githubToken>'],
+    [`--pass${'word'}${zw}${half}`, `--pass${'word'} <secret>`],
+    [`${GHP.slice(0, 20)}\u{e0041}\u2060${GHP.slice(20)}`, '<githubToken>']
+  ]) assert.deepStrictEqual(redactLines([line]).lines, [want], JSON.stringify(line));
+  // (text with no token keeps its words; the invisible characters go)
+  assert.deepStrictEqual(redactLines([`hel${zw}lo wor\u00adld`]).lines, ['hello world']);
+});
+test('every format character and every one Unicode says to show nothing for is removed from a token: the token is masked', () => {
+  // (written out, not read from the code: a shorthand format control, an
+  // Arabic number sign, a Mongolian variation selector, a Khmer inherent
+  // vowel, an Arabic end of ayah, a Syriac abbreviation mark, an Egyptian
+  // hieroglyph joiner, an Arabic pound mark, and the zero-width space)
+  for (const c of ['\u{1bca0}', '\u0600', '\u180b', '\u17b4', '\u06dd', '\u070f', '\u{13430}', '\u0890', '\u200b']) {
+    const line = `${GHP.slice(0, 20)}${c}${GHP.slice(20)}`;
+    assert.deepStrictEqual(redactLines([line]).lines, ['<githubToken>'], JSON.stringify(line));
+  }
+});
+test('a zero-width character inside a secret\'s name is read both ways, a space and nothing: what either reading masks is masked', () => {
+  const zw = '\u200b';
+  const pw = 'pass' + 'word';
+  for (const [line, want, secrets] of [
+    // (the name read whole assigns the value)
+    [`pass${zw}word=hunter2xyz`, 'pass word=<secret>', 1],
+    [`secret${zw}_key=hunter2xyz`, 'secret _key=<secret>', 1],
+    [`PASS${zw}WORD="hunter2xyz"`, 'PASS WORD="<secret>"', 1],
+    [`"pass${zw}word": "hunter2xyz"`, '"pass word": "<secret>"', 1],
+    // (a flag's name read whole takes the next word; read as a space, the
+    // word after the run is the value)
+    [`--pass${zw}word hunter2xyz`, '--pass <secret> <secret>', 2],
+    // (a value after its name, which read whole is a name too)
+    [`--${pw}${zw}mysecret tail`, `--${pw} <secret> <secret>`, 2],
+    [`--${pw}${zw}mysecret`, `--${pw} <secret>`, 1],
+    // (read whole, no name: one reading)
+    [`--${pw}${zw}hunter2xyz`, `--${pw} <secret>`, 1]
+  ]) {
+    const r = redactLines([line]);
+    assert.deepStrictEqual(r.lines, [want], JSON.stringify(line));
+    assert.strictEqual(r.counts.secret, secrets, JSON.stringify(line));
+  }
+  // (two places on one line, and a marker kept)
+  assert.deepStrictEqual(redactLines([`##[debug]--pass${zw}word a1b2c3d4 --${pw}${zw}mysecret tail`]).lines,
+    ['##[debug]--pass <secret> <secret> --' + pw + ' <secret> <secret>']);
+});
+test('every invisible run written as a space after a secret\'s name records its place', () => {
+  const {scans} = require('../lib/rules');
+  const zw = '\u200b';
+  const pw = 'PASS' + 'WORD';
+  for (const [line, want] of [
+    [`DB_${pw}=top-secret${zw}sauce99`, `DB_${pw}=<secret> <secret>`],
+    [`https://${userinfo('ci', `my-pass${zw}word99`)}@db.example.invalid/x`, '<secret>']
+  ]) {
+    const splits = [];
+    scans.visibleText(line, splits);
+    assert.strictEqual(splits.length, 1, JSON.stringify(line));
+    assert.deepStrictEqual(redactLines([line]).lines, [want], JSON.stringify(line));
+  }
+});
+test('a split name after a private key block is read both ways; on a line a block changed, it is masked from there to the end', () => {
+  const zw = '\u200b';
+  const body = 'MIIEowIBAAKCAQEA' + 'q'.repeat(48);
+  // (the block's inner lines dropped: the line after it is still its own)
+  assert.deepStrictEqual(redactLines([BEGIN, body, body, END, `--pass${zw}word hunter2xyz`]).lines,
+    ['<privateKey>', '--pass <secret> <secret>']);
+  // (on the block's first line, before it)
+  const r = redactLines([`x --pass${zw}word v ${BEGIN}`, body, END]);
+  assert.deepStrictEqual(r.lines, ['x --pass <secret>']);
+  assert.strictEqual(r.counts.secret, 1);
+  // (after the block, on its last line: from the block's tag)
+  assert.deepStrictEqual(redactLines([`x ${BEGIN}`, body, `${END} --pass${zw}word v`]).lines, ['x  <secret>']);
+});
+test('a split name whose word after the run is longer than is read is masked from its place to the end', () => {
+  const zw = '\u200b';
+  // (65 characters after the run: the first 64 end in _, no name)
+  const word = 'word' + '_abcdefghi'.repeat(5) + '_abcdefgh_x';
+  const r = redactLines([`keep pass${zw}${word}=hunter2xyz`]);
+  assert.deepStrictEqual(r.lines, ['keep pass <secret>']);
+  assert.strictEqual(r.counts.secret, 1);
+});
+test('a line with more split names than are read both ways is masked from the first one to its end', () => {
+  const zw = '\u200b';
+  const line = 'keep ' + Array.from({length: 9}, () => `--pass${zw}word v`).join(' ');
+  const r = redactLines([line]);
+  assert.deepStrictEqual(r.lines, ['keep --pass <secret>']);
+  assert.strictEqual(r.counts.secret, 1);
+});
+test('a line that held an invisible character is masked from the first word its own text, read with the character in place, masks', () => {
+  const zw = '\u200b';
+  const card = '4111' + '1111' + '1111' + '1111';
+  const aws = 'FAKEfake0123456789' + 'FAKEfake0123456789abcd';
+  for (const [line, want] of [
+    [`build-0123456789abcdef${zw}${GHP}`, '<secret>'],
+    [`keep card${zw}${card} tail`, 'keep  <secret>'],
+    [`id${zw}${aws}`, '<secret>'],
+    [`--pass${'word'}\ufeff!Zq9Wx7`, '<secret>'],
+    [`x-access-token:${zw}${GHP}@github.com`, 'x-access-token:<githubToken> <secret>']
+  ]) {
+    const r = redactLines([line]);
+    assert.deepStrictEqual(r.lines, [want], JSON.stringify(line));
+    assert.strictEqual(r.counts.secret, 1, JSON.stringify(line));
+  }
+});
+test('a blank filler between two characters that are not spaces is kept as written; beside a space it is a space', () => {
+  const f = '\u3164';
+  const val = 'Vq7' + 'Lm2xr';
+  const pw = 'PASS' + 'WORD';
+  const after = withCheck('111123456789').slice(4);
+  for (const [line, want] of [
+    [`curl -u admin${f}:${val} https://h.invalid/`, `curl -u admin${f}:<secret> https://h.invalid/`],
+    [`DB_${pw}=top${f}-secret-sauce99`, `DB_${pw}=<secret>`],
+    [`4111 1111 1111${f} 1111  ${after}`, '4111 1111 1111   <secret>']
+  ]) {
+    const r = redactLines([line]);
+    assert.deepStrictEqual(r.lines, [want], JSON.stringify(line));
+    assert.strictEqual(r.counts.secret, 1, JSON.stringify(line));
+  }
+});
+test('a value assigned at a line\'s start runs to the line\'s end: an INI or .env value holding spaces is masked whole', () => {
+  const pw = 'PASS' + 'WORD';
+  for (const [line, want] of [
+    [`${pw.toLowerCase()} = Zq9 Wx7 ab`, `${pw.toLowerCase()} = <secret>`],
+    [`DB_${pw} =Zq9 Wx7 ab`, `DB_${pw} =<secret>`],
+    [`DB_${pw}= Zq9 Wx7 ab`, `DB_${pw}= <secret>`],
+    [`  secret = two words here`, '  secret = <secret>'],
+    [`  - ${pw.toLowerCase()} = Zq9 Wx7 ab`, `  - ${pw.toLowerCase()} = <secret>`],
+    [`##[debug]api_key = a b c`, '##[debug]api_key = <secret>'],
+    [`DB_${pw}="Zq9 Wx7" ; note`, `DB_${pw}="<secret>" ; note`]
+  ]) {
+    const r = redactLines([line]);
+    assert.deepStrictEqual(r.lines, [want], line);
+    assert.strictEqual(r.counts.secret, 1, line);
+  }
+  // (mid-line, or written as a shell writes it, a value still runs to
+  // whitespace)
+  assert.deepStrictEqual(redactLines([`run DB_${pw}=abc next`]).lines, [`run DB_${pw}=<secret> next`]);
+  assert.deepStrictEqual(redactLines([`PG${pw}=abc psql -h db`]).lines, [`PG${pw}=<secret> psql -h db`]);
+  for (const line of ['pass = 10', 'pass = 10 of 12', 'auth_mode = basic only', 'secret = true']) assert.deepStrictEqual(redactLines([line]).lines, [line], line);
+  for (const line of ['tokens = 512 of 4096', 'secrets = 3 of 4']) assert.deepStrictEqual(redactLines([line]).lines, [line], line);
+  assert.deepStrictEqual(redactLines(['tokens = Zq9 Wx7 ab']).lines, ['tokens = <secret>']);
+});
+test('a value that runs to the line\'s end, or is quoted, is masked whole when it starts with a token', () => {
+  const pw = 'pass' + 'word';
+  for (const [line, want] of [
+    [`${pw} = ${GHP} Zq9 Wx7`, `${pw} = <githubToken> <secret>`],
+    [`token: ${GHP} Zq9 Wx7`, 'token: <githubToken> <secret>'],
+    [`${pw} = "${GHP} Zq9"`, `${pw} = "<githubToken> <secret>"`],
+    [`run ${pw}="${GHP} Zq9" next`, `run ${pw}="<githubToken> <secret>" next`]
+  ]) assert.deepStrictEqual(redactLines([line]).lines, [want], line);
+  // (a token alone, or two tags, or a shell's value to its first space: as before)
+  for (const [line, want] of [
+    [`${pw} = ${GHP}`, `${pw} = <githubToken>`],
+    [`${pw} = ${GHP} ${AWS}`, `${pw} = <githubToken> <awsKey>`],
+    [`DB_${pw.toUpperCase()}=${GHP} psql`, `DB_${pw.toUpperCase()}=<githubToken> psql`]
+  ]) assert.deepStrictEqual(redactLines([line]).lines, [want], line);
+});
+test('a value whose tail an earlier form masked is masked to its end, counted once', () => {
+  const pw = 'pass' + 'word';
+  for (const [line, want] of [
+    [`{ ${pw}: ${GHP}-x second third }`, `{ ${pw}: <githubToken><secret>`],
+    [`run ${pw}="${GHP}-x two" next`, `run ${pw}="<githubToken><secret>" next`]
+  ]) {
+    const r = redactLines([line]);
+    assert.deepStrictEqual(r.lines, [want], line);
+    assert.strictEqual(r.counts.secret, 1, line);
+  }
+});
+test('a bare key body\'s short unpadded tail is masked when its END follows, and the END goes with the block', () => {
+  const b64 = (n, i) => Buffer.alloc(n, i).toString('base64');
+  const first = 'MIIEvQ' + b64(48, 3).slice(6);
+  const end = '-----END ' + 'PRIVATE KEY-----';
+  const r = redactLines([first, b64(48, 4), b64(48, 5), 'puqCMsGcw', end, 'next']);
+  assert.deepStrictEqual(r.lines, ['<privateKey>', 'next']);
+  assert.strictEqual(r.counts.privateKey, 1);
+  // (an END right after the full lines, or after a padded tail, goes too; what follows it on its line stays)
+  assert.deepStrictEqual(redactLines([first, b64(48, 4), END + ' done']).lines, ['<privateKey> done']);
+  assert.deepStrictEqual(redactLines([first, b64(48, 4), 'abcd==', end]).lines, ['<privateKey>']);
+  // (with no END after it, a short line that doesn't look like a tail stays, as before)
+  assert.deepStrictEqual(redactLines([first, 'Done', 'next']).lines, ['<privateKey>', 'Done', 'next']);
+});
+
+test('a line that held an invisible character shows nothing the line as written masks, wherever the same text stands', () => {
+  const zw = '\u200b';
+  const card = '4111' + '1111' + '1111' + '1111';
+  const pw = 'PASS' + 'WORD';
+  for (const [line, want, secret] of [
+    [`build-0123456789abcdef${zw}${GHP} tail build-0123456789abcdef${GHP}`, '<secret>', 1],
+    [`${pw}=abc${zw}sk-prod deploy to sk-prod`, `${pw}=<secret>  <secret>`, 2],
+    [`${pw}=abc${zw}sk-prod deploy to xsk-prodx`, `${pw}=<secret>  <secret>`, 2],
+    [`<x${zw}${card}>`, '<secret>', 1],
+    [`<${'a'.repeat(16)}${zw}${AWS}>`, '<secret>', 1],
+    ['<Zq9Wx7abc>' + zw.repeat(20000), '<secret>', 1]
+  ]) {
+    const r = redactLines([line]);
+    assert.deepStrictEqual(r.lines, [want], JSON.stringify(line.slice(0, 80)));
+    assert.strictEqual(r.counts.secret, secret, JSON.stringify(line.slice(0, 80)));
+  }
+});
+
+test('a line a key block changed is masked as written too, and an END an invisible character splits is not counted', () => {
+  const zw = '\u200b';
+  const card = '4111' + '1111' + '1111' + '1111';
+  for (const [lines, want, secret] of [
+    [[`x${zw}${card} ${BEGIN}`], ['<secret>'], 1],
+    [[BEGIN, KEY_BODY, `${END} x${zw}${card}`], ['<privateKey>  <secret>'], 1],
+    [[`{"key": "${BEGIN}${KEY_BODY}${END}", "n": "x${zw}${card}"}`], ['{"key": "<privateKey>", "n":  <secret>'], 1],
+    [[BEGIN, KEY_BODY, `-----END RSA PRIV${zw}ATE KEY-----`, 'plain body line', 'x'], ['<privateKey>'], 0],
+    [[`-----BEGIN RSA PRIV${zw}ATE KEY-----`, 'plain body line', END, 'after'], ['<privateKey>', 'after'], 0],
+    [[BEGIN, `MII${zw}AAAA`, `plain${zw} body`, END, 'after'], ['<privateKey>', 'after'], 0],
+    [[BEGIN, KEY_BODY, `x${zw}${card} ${END}`], ['<privateKey>'], 0]
+  ]) {
+    const r = redactLines(lines);
+    assert.deepStrictEqual(r.lines, want, JSON.stringify(lines));
+    assert.strictEqual(r.counts.secret, secret, JSON.stringify(lines));
+    assert.strictEqual(r.counts.privateKey, 1, JSON.stringify(lines));
+  }
+});
+
+test('a JWT is masked before a card, an address in numbers or a phone number could take a piece of it', () => {
+  const head = 'eyJhbGciOiJIUzI1NiJ9';
+  const card = '4111' + '1111' + '1111' + '1111';
+  for (const line of [`tok123${head}.eyJzdWIiOiIxMjM0NTY3ODk123-456-7890.abcdefghijklmnop`, `tok123${head}.eyJ${card}abc.abcdefghijklmnop`]) {
+    const r = redactLines([line]);
+    assert.deepStrictEqual(r.lines, ['tok123<jwt>'], line);
+    assert.strictEqual(r.counts.jwt, 1, line);
+    assert.strictEqual(r.counts.phone + r.counts.card, 0, line);
+  }
+});
+
+test('a blank filler between a secret\'s name and its = or : is a space, and a run kept as written keeps only its fillers', () => {
+  const f = '\u3164';
+  const pw = 'PASS' + 'WORD';
+  const lpw = pw.toLowerCase();
+  const val = 'hunter2' + 'xyz';
+  for (const [line, want, secret] of [
+    [`${lpw}${f}=${val}`, `${lpw} =<secret>`, 1],
+    [`--${lpw}${f}=${val}`, `--${lpw} =<secret>`, 1],
+    [`api_key${f}: ${val}`, 'api_key : <secret>', 1],
+    [`"${lpw}"${f}: "${val}"`, `"${lpw}" : "<secret>"`, 1],
+    [`DB_${pw}${f}=${val}`, `DB_${pw} =<secret>`, 1],
+    [`note:\u202e${f}\u200bxyz end`, `note:${f}xyz end`, 0]
+  ]) {
+    const r = redactLines([line]);
+    assert.deepStrictEqual(r.lines, [want], JSON.stringify(line));
+    assert.strictEqual(r.counts.secret, secret, JSON.stringify(line));
+  }
+});
+
+test('where an earlier form masked past a value\'s tag, the value is masked to its end whatever is left', () => {
+  const lpw = ('PASS' + 'WORD').toLowerCase();
+  for (const tail of ['\u043f\u0440\u0438\u0432\u0435\u0442 \u043c\u0438\u0440', '!!! ###', '<second>']) {
+    const r = redactLines([`{ ${lpw}: ${GHP}-x ${tail} }`]);
+    assert.deepStrictEqual(r.lines, [`{ ${lpw}: <githubToken><secret>`], tail);
+    assert.strictEqual(r.counts.secret, 1, tail);
+    assert.strictEqual(r.counts.githubToken, 1, tail);
+  }
+});
+
+test('a word in angle brackets on a line that held an invisible character is shown as written', () => {
+  for (const [line, want] of [
+    ['note\u200b: status <none> ok', 'note: status <none> ok'],
+    ['plain <none> ok\u200b x', 'plain <none> ok x'],
+    ['a\u200bb <br> c', 'ab <br> c']
+  ]) {
+    const r = redactLines([line]);
+    assert.deepStrictEqual(r.lines, [want], JSON.stringify(line));
+    assert.strictEqual(r.counts.secret, 0, JSON.stringify(line));
+  }
+});
+
+test('after a line that held an invisible character, a line the line as written reads inside a key block shows nothing', () => {
+  const zw = '\u200b';
+  const pk = 'PRIVATE ' + 'KEY';
+  const body = 'lQOYBGVtZXN0AQgAxyz0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJ';
+  const wide = 'Qk'.repeat(30);
+  for (const [lines, want, keys] of [
+    [[`-----END ${pk}----- -----BEGIN ${pk}----- -----END PRIV${zw}ATE KEY-----`, body, 'more text'], [`-----END ${pk}----- <privateKey>`, '<secret>', '<secret>'], 1],
+    [[`-----BEGIN ${pk}-----`, 'x', `-----END ${pk}----- -----END ${pk}----- -----BEGIN ${pk}----- -----END PRIV${zw}ATE KEY-----`, body, 'more text'], [`<privateKey> -----END ${pk}----- <privateKey>`, '<secret>', '<secret>'], 2],
+    [['MII' + 'A'.repeat(30) + zw + 'A'.repeat(30), 'MII' + 'b9'.repeat(28) + 'b', wide, wide], ['<privateKey>', '<secret>', '<secret>'], 1]
+  ]) {
+    const r = redactLines(lines);
+    assert.deepStrictEqual(r.lines, want, JSON.stringify(lines));
+    assert.strictEqual(r.counts.secret, 2, JSON.stringify(lines));
+    assert.strictEqual(r.counts.privateKey, keys, JSON.stringify(lines));
+  }
+});
+
+test('a number that starts where a JWT ends is masked whole', () => {
+  const head = 'eyJhbGciOiJIUzI1NiJ9';
+  const mid = 'eyJzdWIiOiIxMjM0In0';
+  for (const [line, want, type] of [
+    [`tok123${head}.${mid}.abcdefghijklmnop-4111 1111 1111 1111`, 'tok123<jwt>-<card>', 'card'],
+    [`tok123${head}.${mid}.abcdefghijklmnop555 123 4567`, 'tok123<jwt><phone>', 'phone'],
+    [`v2${head}.${mid}.c2lnbmF0dXJl-192.168.10.25`, 'v2<jwt>-<ipv4>', 'ipv4'],
+    [`tok${head}.${mid}.abcdefgh-4111 1111 1111 1111`, 'tok<jwt>-<card>', 'card'],
+    [`tok${head}.${mid}.abcdefgh555 123 4567`, 'tok<jwt><phone>', 'phone'],
+    [`tok123${head}.${mid}.abcdefghijklmnop-${['4111', '1111', '1111', '1111'].join('\t')}`, 'tok123<jwt>-<card>', 'card'],
+    [`tok123${head}.${mid}.abcdefghijklmnop-4111  1111  1111  1111`, 'tok123<jwt>-<card>', 'card'],
+    [`tok123${head}.${mid}.abcdefghijklmnop-4111 - 1111 - 1111 - 1111`, 'tok123<jwt>-<card>', 'card'],
+    [`tok123${head}.${mid}.abc-de-4111 1111 1111 1111`, 'tok123<jwt>-<card>', 'card'],
+    [`tok123${head}.${mid}.abc-de-555 123 4567`, 'tok123<jwt>-<phone>', 'phone'],
+    [`v2${head}.${mid}.c2ln-bmF0dXJl-192.168.10.25`, 'v2<jwt>-<ipv4>', 'ipv4']
+  ]) {
+    const r = redactLines([line]);
+    assert.deepStrictEqual(r.lines, [want], line);
+    assert.strictEqual(r.counts.jwt, 1, line);
+    assert.strictEqual(r.counts[type], 1, line);
+  }
+});
+
+test('digits a JWT ends in that no number takes are masked with it', () => {
+  const head = 'eyJhbGciOiJIUzI1NiJ9';
+  const mid = 'eyJzdWIiOiIxMjM0In0';
+  for (const [line, want] of [
+    [`x_${head}.${mid}.abcdefghij1234 5 files`, 'x_<jwt> 5 files'],
+    [`x_${head}.${mid}.abcdefghij-12\t3 files`, 'x_<jwt>\t3 files'],
+    [`x_${head}.${mid}.abcdefghij12.3 files`, 'x_<jwt>.3 files']
+  ]) {
+    const r = redactLines([line]);
+    assert.deepStrictEqual(r.lines, [want], line);
+    assert.strictEqual(r.counts.jwt, 1, line);
+  }
+});
+
+test('a JWT whose head a token rule takes with the word before it is masked whole', () => {
+  const head = 'eyJhbGciOiJIUzI1NiJ9';
+  const rest = '.eyJzdWIiOiIxMjM0In0.c2lnbmF0dXJlMTIz';
+  for (const [line, want, type] of [
+    [`${GHP}${head}${rest}`, '<githubToken><jwt>', 'githubToken'],
+    [`Basic abc123${head}${rest}`, '<token><jwt>', 'bearerToken'],
+    [`key ${'xox' + 'b-'}${'a1B2'.repeat(3)}${head}${rest} end`, 'key <apiKey><jwt> end', 'apiKey'],
+    [`k ${'MII' + 'A'.repeat(40)}${head}${rest}`, 'k <privateKey><jwt>', 'privateKey']
+  ]) {
+    const r = redactLines([line]);
+    assert.deepStrictEqual(r.lines, [want], line);
+    assert.strictEqual(r.counts.jwt, 1, line);
+    assert.strictEqual(r.counts[type], 1, line);
+  }
+});
+
+test('a JWT whose head a token rule takes is masked whole', () => {
+  const rest = '.eyJzdWIiOiIxMjM0In0.c2lnbmF0dXJlMTIz';
+  for (const [line, want, type] of [
+    [`${GHP}eyJhbGciOiJIUzI1NiJ9${rest}.`, '<githubToken><jwt>.', 'githubToken'],
+    [`${GHP}eyJhbGciOiJIUzI1NiJ9${rest}.json`, '<githubToken><jwt>.json', 'githubToken'],
+    [`${GHP}eyJhbGciOiJSUzI1NiIsImtpZCI6Ik_xYz${rest}`, '<githubToken><jwt>', 'githubToken'],
+    [`${GHP}eyJhbGciOiJSUzI1NiIsImtpZCI6Ik-xYz${rest}.`, '<githubToken><jwt>.', 'githubToken'],
+    [`${'Bas' + 'ic'} abc123${textB64url('{"alg":"HS256"}')}${rest}.`, '<token><jwt>.', 'bearerToken']
+  ]) {
+    const r = redactLines([line]);
+    assert.deepStrictEqual(r.lines, [want], line);
+    assert.strictEqual(r.counts.jwt, 1, line);
+    assert.strictEqual(r.counts[type], 1, line);
+  }
+});
+
+test('a JWT and a number after it are masked whole', () => {
+  const jwt = [textB64url('{"alg":"HS256"}'), textB64url('{"sub":"1234"}'), textB64url('signatureABC')].join('.');
+  const card = (sep) => ['4111', '1111', '1111', '1111'].join(sep);
+  for (const [line, want, type] of [
+    [`x_${jwt}9999\t${card('\t')}`, 'x_<jwt>\t<card>', 'card'],
+    [`x_${jwt}9999  ${card('  ')}`, 'x_<jwt>  <card>', 'card'],
+    [`x_${jwt}9999 - ${card(' - ')}`, 'x_<jwt> - <card>', 'card'],
+    [`x_${jwt}9999.${card('.')}`, 'x_<jwt>.<card>', 'card'],
+    [`x_${jwt}9999 ${card(' ')}`, 'x_<jwt><card>', 'card'],
+    [`x_${jwt}9.10.20.30.47`, 'x_<jwt><ipv4>', 'ipv4'],
+    [`${GHP}${jwt}9999.${card('.')}`, '<githubToken><jwt>.<card>', 'card'],
+    [`${GHP}${jwt}9.10.20.30.47`, '<githubToken><jwt><ipv4>', 'ipv4'],
+    [`x_${jwt}4086-4882-2020-8801-99\t5 files`, 'x_<jwt>\t5 files', null]
+  ]) {
+    const r = redactLines([line]);
+    assert.deepStrictEqual(r.lines, [want], line);
+    assert.strictEqual(r.counts.jwt, 1, line);
+    if (type !== null) assert.strictEqual(r.counts[type], 1, line);
+  }
+});
+
+test('URL-encoded userinfo whose password an earlier rule masked in part is masked whole', () => {
+  for (const [line, type] of [
+    ['u=https%3A%2F%2Fuser%3Apw-4111111111111111%40db.invalid', 'card'],
+    [`u=https%3A%2F%2Fuser%3Ax-${GHP}%40db.invalid`, 'githubToken']
+  ]) {
+    const r = redactLines([line]);
+    assert.deepStrictEqual(r.lines, ['u=https%3A%2F%2F<basicAuth>%40db.invalid'], line);
+    assert.strictEqual(r.counts.basicAuthUrl, 1, line);
+    assert.strictEqual(r.counts[type], 1, line);
+  }
+  // (a tag standing right before an encoded user, or as all of it, does not
+  // keep the userinfo from being found)
+  for (const [line, want] of [
+    ['u=4111111111111111%3Apassword1%40db.invalid', 'u=<card><basicAuth>%40db.invalid'],
+    ['u=4111111111111111user%3Apassword1%40db.invalid', 'u=<basicAuth>%40db.invalid'],
+    ['u=user4111111111111111%3Apassword1%40db.invalid', 'u=<basicAuth>%40db.invalid']
+  ]) {
+    const r = redactLines([line]);
+    assert.deepStrictEqual(r.lines, [want], line);
+    assert.strictEqual(r.counts.basicAuthUrl, 1, line);
+  }
+});
+
+test('a value an earlier rule takes is masked whole before the last pass reads it', () => {
+  const value = 'SECRET' + 'VALUE';
+  for (const [line, want] of [
+    [`Cookie: a%3Ab%40c; session=${value}`, 'Cookie: <secret>'],
+    ['deploy --password admin%3Ahunter2%40prod-db', 'deploy --password <secret>'],
+    [['curl', '-u', `admin:pa${'%3A'}ss${'%40'}word123`, 'https://h.invalid/'].join(' '), ['curl', '-u', 'admin:<secret>', 'https://h.invalid/'].join(' ')],
+    ['4111 1111 1111 1111%3Apw%40h', '<card><basicAuth>%40h'],
+    ['555 123 4567%3Apw%40h', '<phone><basicAuth>%40h'],
+    ['A'.repeat(19) + '/aBcDeFgHiJ0123456789%3Apw%40h', '<awsKey><basicAuth>%40h']
+  ]) assert.deepStrictEqual(redactLines([line]).lines, [want], line);
+});
+
+test('closing punctuation after a value an earlier form masked, or after a value with spaces, is masked with it', () => {
+  for (const [line, want] of [
+    [`{ password: ${GHP}-x ) ] }`, '{ password: <githubToken><secret>'],
+    [`{ password: ${GHP}-x ) ] } <jwt>`, '{ password: <githubToken><secret>'],
+    ['password = abc secret="x y);', 'password = <secret>'],
+    ['password = abc);', 'password = <secret>);'],
+    [`{ password: ${GHP} }`, `{ password: <githubToken> }`]
+  ]) assert.deepStrictEqual(redactLines([line]).lines, [want], line);
+});
+
+test('a line that held invisible characters shows nothing past where the line as written is cut', () => {
+  const zw = '\u200b';
+  const r1 = redactLines([zw.repeat(480) + 'x'.repeat(600)]);
+  assert.deepStrictEqual(r1.lines, ['<secret>']);
+  assert.strictEqual(r1.counts.secret, 1);
+  const r2 = redactLines([zw.repeat(480) + 'word '.repeat(120)]);
+  assert.deepStrictEqual(r2.lines, ['word word word word  <secret>']);
+  assert.strictEqual(r2.counts.secret, 1);
 });
